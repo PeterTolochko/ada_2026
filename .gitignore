@@ -47,3 +47,7 @@
 .AppleDouble
 .LSOverride
 ._*
+
+# Instructor solutions
+/code/solutions/
+/handouts/Empirical_Networks_Instructor_Solutions.zip
