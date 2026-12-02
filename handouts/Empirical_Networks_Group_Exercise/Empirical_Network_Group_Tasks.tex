@@ -1,0 +1,223 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=28mm]{geometry}
+\usepackage{amsmath}
+\usepackage{upquote}
+\usepackage[hidelinks]{hyperref}
+\title{Four empirical networks}
+\author{Advanced Data Analysis III}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Group exercise}
+How does a conclusion about a network change when you change which
+relationships count or which actors you include? Each group will investigate
+this question with a different dataset. Group 1 studies a karate club, Group 2
+Florentine families, Group 3 a monastery, and Group 4 a tailor shop.
+
+\subsection*{Build your network from the two CSV files}
+Unzip the exercise pack and find the folder named on your group's sheet.
+In RStudio, create a blank R script and save it in that folder, alongside
+\verb|nodes.csv| and \verb|edges.csv|. From the \emph{Session} menu, choose
+\emph{Set Working Directory}, then \emph{To Source File Location}.
+
+\begin{enumerate}
+\item Load \verb|igraph| in your script. Use \verb|read.csv()| to import
+the two files. Inspect both tables and explain to your group what one
+actual row of each records.
+\item Build the graph with \verb|graph_from_data_frame()|. What would
+reversing an edge row mean in this study? Use your answer to choose the
+\verb|directed| argument. Supply the node table as \verb|vertices| so that
+everyone on the roster is included.
+\item Name the graph you create \verb|g|, the name used in the examples
+below. Compare its vertex and edge counts with the two CSVs before starting
+your group's analysis.
+\end{enumerate}
+
+\subsection*{What to report}
+Prepare two labelled plots, a table comparing the original network with your
+edited version or versions, and one finding illustrated by a particular
+person, family, or pair. Before you edit, write down what you expect to
+change. Give each edited graph a new name. Make the plots with \verb|plot()|.
+When showing a network before and after an edit, reuse the layout of the
+original graph. If you remove a vertex, keep the coordinate rows for the
+remaining vertices in their graph order.
+
+\paragraph{Describing a network.}
+\verb|vcount(g)| and \verb|ecount(g)| count nodes and edges.
+\verb|degree(g)| gives one value per node; \verb|mean(degree(g))| averages
+them. \verb|sum(degree(g) == 0)| counts isolates.
+\verb|components(g)$csize| gives the sizes of connected groups in an
+undirected graph. For a directed graph, \verb|components(g, mode = "weak")|
+finds groups reachable when you ignore the arrows.
+
+Density is the fraction of possible ties present. For the club, families,
+and tailor shop, there are $n(n-1)/2$ possible pairs. For monastery
+nominations, each arrow has a direction, giving $n(n-1)$ possibilities.
+Use \verb|edge_density(g)| for your group's graph.
+
+\newpage
+\section*{Group 1: The karate club}
+\noindent Data folder: \verb|data/group_networks/karate/|
+
+\paragraph{The study.} Wayne Zachary studied a university karate club that
+later split during a dispute between its instructor, Mr Hi, and its
+president, John A. Members also spent time together outside club practice.
+That makes it possible to ask whether a pair interacted in just one
+setting or in several.\footnote{Wayne W. Zachary (1977), \href{https://doi.org/10.1086/jar.33.4.3629752}{\emph{An Information Flow Model for Conflict and Fission in Small Groups}}. Data from \texttt{igraphdata} 1.0.1, \texttt{karate}.}
+
+\paragraph{Reading the files.} A node is a member. An undirected edge joins
+two members who interacted. Its weight, \verb|activities|, counts distinct
+activity settings. The row \verb|Mr Hi,Actor 2,4| means the pair shared four
+settings. You would need different data to count how often they met. On the
+plot, H denotes Mr Hi and A denotes John A.
+
+\subsection*{How much of the club stays connected across several settings?}
+\begin{enumerate}
+\item Count members, ties, and isolates. Calculate density, mean degree, and
+the size of the largest component. For density, each pair of members is one
+possible tie, regardless of how many settings they shared.
+\item Compare Mr Hi and John A. For each, report degree (number of partners)
+and strength (the sum of activity counts over those partners). Draw the
+original graph with thicker edges for pairs who shared more settings.
+\item Starting from the original each time, keep only ties with at least
+two shared settings, then at least three. Keep every member. For all three
+versions, tabulate ties, isolates, and largest component size.
+\item Find a member who retains a partner with the two-setting rule but
+loses their last partner with the three-setting rule. Use their original
+edge rows and a second plot to explain how that happened. Which rule would
+you choose to study contact across several parts of club life?
+\end{enumerate}
+
+\paragraph{In R.} The edge value is called \verb|activities| in this file, so
+pass it to the \verb|weights| argument of \verb|strength()| and to the
+\verb|edge.width| argument of \verb|plot()|. For the first cutoff,
+\verb|E(g)[activities < 2]| selects the edges you would remove.
+
+\newpage
+\section*{Group 2: Florentine families}
+\noindent Data folder: \verb|data/group_networks/florence/|
+
+\paragraph{The study.} John Padgett used historical records to reconstruct
+alliances among prominent families in Renaissance Florence. Two families
+involved in the struggle for political control around 1430 were the Medici
+and the Strozzi. Here you can compare family resources with the position a
+family occupied among recorded marriage alliances.\footnote{John Padgett's historical network data, distributed by Statnet in \texttt{ergm} 4.10.1, \href{https://statnet.r-universe.dev/ergm/doc/page/florentine}{\texttt{flomarriage}}.}
+
+\paragraph{Reading the files.} A node represents an entire family.
+\verb|wealth| is its net wealth in 1427, in thousands of lira. Each edge is
+one undirected, binary marriage alliance. For example,
+\verb|Acciaiuoli,Medici| records an alliance between two families. The row
+gives neither the spouses' names nor the number of marriages.
+
+\subsection*{Would wealth and network position point to the same family?}
+\begin{enumerate}
+\item Count families and alliances. Calculate density, mean degree, and
+largest component size. Identify families with no recorded marriage ties
+and include them in the denominator for density.
+\item Make a table with family name, wealth, degree, and betweenness. Compare
+Medici and Strozzi. Which is wealthier? Which has more direct alliances?
+Which lies on more shortest paths between other families? Predict whose
+removal will split the network into more pieces.
+\item Use \verb|delete_vertices()| to remove Medici from one copy and Strozzi
+from a separate copy of the original. For each version report the number of
+families, alliances, components, and size of the largest component.
+\item Find two surviving families that lose their route to one another in
+one edited graph. Trace one route they had in the original. Plot the
+original and that edited graph. What additional evidence would help you
+assess whether this position translated into political power?
+\end{enumerate}
+
+\paragraph{In R.} Use \verb|betweenness(g, normalized = FALSE)| for the raw
+score. The distance matrix in the practical tells you \emph{how far} two
+families are apart (\verb|Inf| if disconnected). To see \emph{which families}
+are on one shortest path, give \verb|shortest_paths()| two names. Its
+\verb|vpath[[1]]| is the vertex sequence for the first destination;
+\verb|as_ids()| prints their names. Try it, then substitute your own pair.
+\begin{verbatim}
+route <- shortest_paths(g, from = "Strozzi", to = "Albizzi")
+as_ids(route$vpath[[1]])
+\end{verbatim}
+
+\newpage
+\section*{Group 3: Sampson's monastery}
+\noindent Data folder: \verb|data/group_networks/monastery/|
+
+\paragraph{The study.} Samuel Sampson studied the social relationships of
+novices training to become monks. At several points he asked whom each
+novice liked most. Your data contain positive nominations from the last
+of three recorded survey waves. Respondents were asked for three choices;
+ties in their rankings could lead to an extra name.\footnote{Samuel F. Sampson's novitiate study. Statnet's \texttt{ergm} 4.10.1 data, \href{https://statnet.r-universe.dev/ergm/doc/manual.html\#sampson}{\texttt{samplk3}} (T4 in the original study).}
+
+\paragraph{Reading the files.} A node is a novice. A directed edge points
+from the respondent to a person he named. The row \verb|Boniface,Gregory|
+means Boniface named Gregory. To learn whether Gregory named Boniface,
+look for a second row in the opposite direction. Each nomination has value
+one here; the files omit its rank.
+
+\subsection*{Do the most-nominated novices have the most mutual ties?}
+\begin{enumerate}
+\item Count novices and arrows. Calculate directed density using $n(n-1)$
+possible ordered pairs. Report mean in-degree, mean out-degree, isolates,
+and largest weak component size. Why are the two means equal?
+\item List everyone tied for the highest in-degree. Find one pair that
+nominated each other and one pair with a one-way nomination. Use the rows
+to explain what you would miss if you ignored the arrows immediately.
+\item Keep only pairs who named each other, with one undirected edge per
+pair. How many mutual pairs remain? What percentage of original arrows
+belong to those pairs? Compare component counts and isolates in the two
+graphs, using weak components for the original.
+\item Compare original in-degree and number of mutual partners for each
+novice. Find two with the same in-degree but different numbers of mutual
+partners. Illustrate the difference using both plots. How does the survey's
+limit on choices affect the meaning of a missing return nomination?
+\end{enumerate}
+
+\paragraph{In R.} Use the same mutual-report rule as in the classroom
+discussion example. If A names B and B names A, the two arrows become one
+pair. If only A names B, that pair drops out. Count two original arrows for
+each surviving pair when you calculate the percentage. Use the
+\verb|mode = "mutual"| option in \verb|as_undirected()| to apply this rule.
+
+\newpage
+\section*{Group 4: Workers in a tailor shop}
+\noindent Data folder: \verb|data/group_networks/tailors/|
+
+\paragraph{The study.} In 1965, Bruce Kapferer observed social interactions
+among workers in a tailor shop in Zambia. He recorded which workers regularly
+spent time together, for example by chatting or sharing a drink. The data
+here come from his first observation period and include workers present in
+both periods of the study.\footnote{Bruce Kapferer (1972), \emph{Strategy and Transaction in an African Factory}. Data from Statnet's \texttt{ergm} 4.10.1, \texttt{kapferer}. \href{https://sites.google.com/site/ucinetsoftware/datasets/kapferer-tailor-shop}{Dataset description}.}
+
+\paragraph{Reading the files.} Each node is a worker. Each undirected edge
+is a pair of workers observed socialising regularly. For example,
+\verb|Kamwefu,Abraham| records one such pair. The file gives each pair one
+row, regardless of how often the two workers interacted.
+
+\subsection*{Do a worker's contacts also socialise with each other?}
+\begin{enumerate}
+\item Describe the whole shop. Count workers, ties, and isolates.
+Calculate mean degree, density, and the size of the largest component.
+What does one worker's degree mean in this study?
+\item Look up Nkumbula and Kalundwe. List each worker's direct contacts
+and compare their degrees. Given the number of contacts each has, how
+many different pairs of contacts are possible in each list?
+\item Make a graph containing only Nkumbula's contacts and the ties
+between them. Leave Nkumbula out. Repeat for Kalundwe. Make a
+table with one row each for the whole shop, Nkumbula's contacts, and
+Kalundwe's contacts. Report workers, observed ties, possible ties,
+and density.
+\item Draw the two contact groups side by side and label the workers.
+Use an example from the original edge list to explain the difference
+between the plots. What does counting a worker's direct contacts miss
+about their position in this shop?
+\end{enumerate}
+
+\paragraph{In R.} Combine \verb|neighbors()| with \verb|induced_subgraph()|.
+The first function selects a worker's direct contacts. The second keeps
+those workers and the ties among them, as in the classroom exercise on
+seating tables. A contact with no ties to the others still belongs in the
+plot. Try \verb|layout_in_circle()| to arrange each small group in a circle.
+
+\end{document}

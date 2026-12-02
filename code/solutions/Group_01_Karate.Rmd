@@ -1,0 +1,155 @@
+---
+title: "Group 1 solution: The karate club"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE,
+                      fig.width = 8, fig.height = 7)
+```
+
+## 1. Build and describe the club network
+
+```{r import}
+library(igraph)
+
+nodes <- read.csv("../data/group_networks/karate/nodes.csv")
+edges <- read.csv("../data/group_networks/karate/edges.csv")
+
+head(nodes)
+head(edges)
+```
+
+The node row `Mr Hi,H` records a member named Mr Hi and his plotting label, H. The edge row `Mr Hi,Actor 2,4` records that these two members interacted in **four distinct activity settings**. It does not record four meetings. Reversing the row would describe the same pair, so the graph is undirected.
+
+```{r build}
+g <- graph_from_data_frame(edges, directed = FALSE, vertices = nodes)
+
+data.frame(
+  source = c("Node table", "Edge table"),
+  csv_rows = c(nrow(nodes), nrow(edges)),
+  graph_count = c(vcount(g), ecount(g))
+)
+```
+
+The 34 node rows become 34 vertices, and the 78 edge rows become 78 edges. Supplying the complete node table keeps every member, including anyone with no remaining ties after an edit.
+
+```{r describe}
+club_summary <- data.frame(
+  members = vcount(g),
+  ties = ecount(g),
+  isolates = sum(degree(g) == 0),
+  density = edge_density(g),
+  mean_degree = mean(degree(g)),
+  largest_component = max(components(g)$csize)
+)
+club_summary
+```
+
+There are **34 members, 78 ties and no isolates**. All 34 members belong to one connected component. Mean degree is **4.59 partners**. There are $34 \times 33 / 2 = 561$ possible pairs, so density is $78/561 = 0.139$, or **13.9%**. Each pair counts once in this calculation, regardless of its activity count.
+
+## 2. Compare Mr Hi and John A
+
+```{r leaders}
+leaders <- c("Mr Hi", "John A")
+
+leader_summary <- data.frame(
+  member = leaders,
+  degree = as.numeric(degree(g, v = leaders)),
+  strength = as.numeric(strength(g, vids = leaders,
+                                 weights = E(g)$activities))
+)
+leader_summary
+```
+
+**Mr Hi has 16 partners and strength 42; John A has 17 partners and strength 48.** John A has slightly more partners and a larger total of shared activity settings across those partners. Strength sums the activity count separately for every tie: the same setting may contribute to several pairs. It is not a count of meetings, distinct settings attended by the member, or evidence that one leader caused the club to split.
+
+Use the source labels, with H for Mr Hi and A for John A. Edge width represents the number of shared settings. Actor 18 is orange so that we can follow this member in the edited graph. Save one layout and reuse it for both plots.
+
+```{r original-plot}
+set.seed(12)
+club_layout <- layout_with_fr(g)
+member_colours <- ifelse(V(g)$name == "Actor 18", "orange", "lightblue")
+
+plot(g,
+     layout = club_layout,
+     vertex.label = V(g)$label,
+     vertex.color = member_colours,
+     vertex.size = 9,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+     edge.color = "grey55",
+     edge.width = E(g)$activities,
+     main = "Original club: 34 members, 78 ties")
+legend("topleft", legend = "Actor 18", pch = 21,
+       pt.bg = "orange", pt.cex = 1.5, bty = "n")
+```
+
+Thicker lines show interaction across more settings. A node's position is a drawing choice; the edges determine whether members are connected.
+
+## 3. Keep ties spanning at least two or three settings
+
+**Prediction before editing:** increasing the cutoff will remove ties while keeping all 34 members. It may create isolates and reduce the largest component. Neither change is inevitable: some removed ties may have alternative routes.
+
+Create both edited graphs directly from `g`. Delete edges rather than vertices so that members whose ties disappear remain visible.
+
+```{r thresholds}
+g_two <- delete_edges(g, E(g)[activities < 2])
+g_three <- delete_edges(g, E(g)[activities < 3])
+
+threshold_summary <- data.frame(
+  version = c("Original", "At least two settings", "At least three settings"),
+  members = c(vcount(g), vcount(g_two), vcount(g_three)),
+  ties = c(ecount(g), ecount(g_two), ecount(g_three)),
+  isolates = c(sum(degree(g) == 0),
+               sum(degree(g_two) == 0),
+               sum(degree(g_three) == 0)),
+  largest_component = c(max(components(g)$csize),
+                        max(components(g_two)$csize),
+                        max(components(g_three)$csize))
+)
+threshold_summary
+```
+
+The **two-setting rule leaves 72 ties, no isolates and a component containing all 34 members**. Removing six ties therefore does not disconnect anyone. The **three-setting rule leaves 48 ties, six isolates and a largest component of 28 members**. Those other six members each stand alone. All 34 remain on the roster: isolation here means having no tie that meets the chosen cutoff.
+
+## 4. Explain what happens to Actor 18
+
+```{r actor-18}
+actor_18_edges <- edges[edges$from == "Actor 18" |
+                          edges$to == "Actor 18", ]
+actor_18_edges
+
+data.frame(
+  version = c("Original", "At least two settings", "At least three settings"),
+  partners = c(degree(g, v = "Actor 18"),
+               degree(g_two, v = "Actor 18"),
+               degree(g_three, v = "Actor 18"))
+)
+```
+
+Actor 18 has exactly two original edge rows:
+
+| from | to | activities |
+|:---|:---|---:|
+| Mr Hi | Actor 18 | 2 |
+| Actor 2 | Actor 18 | 1 |
+
+With the two-setting rule, the tie to Actor 2 disappears but the tie to Mr Hi survives. With the three-setting rule, the tie to Mr Hi also disappears. Actor 18 therefore moves from **two partners to one, then to none**. The second plot uses the original coordinates and colours, making it possible to see the orange node lose its last tie.
+
+```{r edited-plot}
+plot(g_three,
+     layout = club_layout,
+     vertex.label = V(g_three)$label,
+     vertex.color = member_colours,
+     vertex.size = 9,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+     edge.color = "grey55",
+     edge.width = E(g_three)$activities,
+     main = "At least three settings: 34 members, 48 ties")
+legend("topleft", legend = "Actor 18: now isolated", pch = 21,
+       pt.bg = "orange", pt.cex = 1.5, bty = "n")
+```
+
+I would choose **at least two settings** to study contact across several parts of club life: it distinguishes interaction in more than one setting from interaction in only one. At least three settings answers a stricter question about ties spanning a wider range of activities. The choice should follow that research question. Actor 18's isolation under the stricter rule does not mean this member had no social contacts; their recorded contacts simply fall below that cutoff.

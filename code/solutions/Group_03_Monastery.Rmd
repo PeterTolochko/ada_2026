@@ -1,0 +1,175 @@
+---
+title: "Group 3 solution: Sampson’s monastery"
+output: html_document
+---
+
+# 1. Describe the nominations
+
+Each node is one novice. For example, the first node row includes John Bosco in the roster. Each edge row records one positive nomination in the last recorded survey wave. `Boniface,Gregory` means that Boniface named Gregory. Reversing that row would mean Gregory named Boniface, a different observation, so the graph is directed. The files record the presence of a nomination, not its rank.
+
+```{r import}
+library(igraph)
+
+nodes <- read.csv("../data/group_networks/monastery/nodes.csv",
+                  stringsAsFactors = FALSE)
+edges <- read.csv("../data/group_networks/monastery/edges.csv",
+                  stringsAsFactors = FALSE)
+head(nodes)
+head(edges)
+
+g <- graph_from_data_frame(edges, directed = TRUE, vertices = nodes)
+
+data.frame(
+  source = c("CSV rows", "Graph"),
+  novices = c(nrow(nodes), vcount(g)),
+  nominations = c(nrow(edges), ecount(g))
+)
+```
+
+The roster contains **18 novices** and the edge table **56 nominations**, matching the graph. Supplying the roster keeps every novice, including anyone with no nominations in either direction.
+
+```{r original-summary}
+n <- vcount(g)
+m <- ecount(g)
+in_degree <- degree(g, mode = "in")
+out_degree <- degree(g, mode = "out")
+weak_components <- components(g, mode = "weak")
+
+data.frame(
+  novices = n,
+  arrows = m,
+  possible_arrows = n * (n - 1),
+  directed_density = m / (n * (n - 1)),
+  igraph_density = edge_density(g),
+  mean_in_degree = mean(in_degree),
+  mean_out_degree = mean(out_degree),
+  isolates = sum(degree(g, mode = "all") == 0),
+  largest_weak_component = max(weak_components$csize)
+)
+```
+
+There are $18\times17=306$ possible directed nominations. Density is $56/306=0.1830$, or **18.3%**. Both mean in-degree and mean out-degree are $56/18=3.11$. Every arrow contributes once to someone's out-degree and once to someone else's in-degree, so their totals, and therefore their means, agree.
+
+There are **no isolates**, and all **18 novices belong to one weak component**. This means the network is connected if we ignore arrow direction; it does not mean everyone can reach everyone by following the arrows.
+
+# 2. Identify leaders and read the arrows
+
+```{r most-nominated}
+leaders <- names(in_degree)[in_degree == max(in_degree)]
+data.frame(
+  novice = leaders,
+  nominations_received = as.numeric(in_degree[leaders])
+)
+```
+
+**Gregory, Bonaventure, and Winfrid** are tied for the highest in-degree, with **six nominations each**.
+
+```{r nomination-examples}
+# Both directions between John Bosco and Basil appear in the edge table.
+edges[edges$from %in% c("John Bosco", "Basil") &
+        edges$to %in% c("John Bosco", "Basil"), ]
+
+# Only Boniface's nomination appears between Boniface and Gregory.
+edges[edges$from %in% c("Boniface", "Gregory") &
+        edges$to %in% c("Boniface", "Gregory"), ]
+```
+
+John Bosco names Basil and Basil names John Bosco: this is a mutual pair. Boniface names Gregory, but the file has no Gregory-to-Boniface row: this nomination is one-way. Turning every arrow into an undirected edge immediately would hide who nominated whom and make these two situations look alike. Receiving a nomination and having a mutual tie answer different questions.
+
+**Prediction before editing:** keeping only mutual pairs will remove all one-way connections. Some novices may become isolated and the network may split, even though we retain everyone on the roster.
+
+# 3. Keep only mutual pairs
+
+```{r mutual-graph}
+g_mutual <- as_undirected(g, mode = "mutual")
+
+mutual_pairs <- ecount(g_mutual)
+reciprocated_arrows <- 2 * mutual_pairs
+reciprocated_share <- 100 * reciprocated_arrows / ecount(g)
+
+data.frame(
+  mutual_pairs = mutual_pairs,
+  original_arrows_in_mutual_pairs = reciprocated_arrows,
+  all_original_arrows = ecount(g),
+  percent_of_original_arrows = reciprocated_share
+)
+```
+
+The edited graph contains **15 mutual pairs**. Each pair accounts for two original arrows, so **30 of the 56 arrows**, or **53.57%**, belong to mutual pairs. Dividing 15 by 56 would mix pairs with arrows.
+
+```{r before-after}
+mutual_components <- components(g_mutual)
+
+before_after <- data.frame(
+  version = c("Original nominations", "Mutual pairs only"),
+  novices = c(vcount(g), vcount(g_mutual)),
+  edges = c(ecount(g), ecount(g_mutual)),
+  edge_meaning = c("Directed nomination", "Undirected mutual pair"),
+  components = c(weak_components$no, mutual_components$no),
+  isolates = c(sum(degree(g, mode = "all") == 0),
+               sum(degree(g_mutual) == 0)),
+  largest_component = c(max(weak_components$csize),
+                        max(mutual_components$csize))
+)
+before_after
+
+V(g_mutual)$name[degree(g_mutual) == 0]
+```
+
+Both graphs retain **18 novices**. The original has **one weak component and no isolates**; the mutual graph has **five components and three isolates**. Its largest component contains **nine novices**. Romauld, Amand, and Boniface become isolated because none of their nominations is returned in these data. The edit changes which relationships count; it does not show relationships disappearing over time.
+
+# 4. Compare popularity with mutual partners
+
+```{r individual-comparison}
+mutual_partners <- degree(g_mutual)
+
+comparison <- data.frame(
+  novice = V(g)$name,
+  nominations_received = as.numeric(in_degree),
+  mutual_partners = as.numeric(mutual_partners[V(g)$name])
+)
+comparison
+
+comparison[comparison$novice %in% c("Gregory", "Bonaventure"), ]
+as_ids(neighbors(g_mutual, "Gregory"))
+as_ids(neighbors(g_mutual, "Bonaventure"))
+```
+
+Gregory and Bonaventure both receive **six nominations**. Gregory has **two mutual partners**, Mark and Winfrid. Bonaventure has **three**, Peter, Ambrose, and Louis. Equal in-degree therefore does not imply the same number of mutual ties.
+
+Among the three most-nominated novices, Bonaventure and Winfrid have three mutual partners each, while Gregory has two. Three is the largest mutual-partner count in the network, also reached by John Bosco, Basil, and Mark. Thus the leaders in nominations received and mutual ties overlap, but are not the same set.
+
+```{r comparison-plots, fig.width=8, fig.height=7}
+# Reuse the original coordinates and colours in both plots.
+set.seed(42)
+positions <- layout_with_fr(g)
+rownames(positions) <- V(g)$name
+
+node_colours <- rep("lightblue", vcount(g))
+names(node_colours) <- V(g)$name
+node_colours["Gregory"] <- "orange"
+node_colours["Bonaventure"] <- "lightgreen"
+
+plot(g,
+     layout = positions,
+     main = "Original nominations: sender to person named",
+     vertex.color = node_colours[V(g)$name],
+     vertex.size = 17,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+     edge.color = "grey65",
+     edge.arrow.size = 0.35)
+
+plot(g_mutual,
+     layout = positions[V(g_mutual)$name, , drop = FALSE],
+     main = "Mutual pairs only: same novices and positions",
+     vertex.color = node_colours[V(g_mutual)$name],
+     vertex.size = 17,
+     vertex.label.cex = 0.8,
+     vertex.label.color = "black",
+     edge.color = "grey45")
+```
+
+Gregory is orange and Bonaventure is green in both plots. In the first plot, each has six incoming arrows. In the second, Gregory retains two edges and Bonaventure three. Boniface's arrow to Gregory has no return arrow and therefore contributes no edge to the mutual graph. The three new isolates also show how much the picture depends on the mutual-choice rule.
+
+The survey asked for three choices, with tied rankings sometimes producing an extra name. A missing return nomination means the other novice did not name this person among those recorded choices in this wave. It does **not** establish dislike, absence of contact, or absence of friendship. Mutual nomination is a stricter observation than receiving a nomination, and its meaning depends on that limited-choice question.
