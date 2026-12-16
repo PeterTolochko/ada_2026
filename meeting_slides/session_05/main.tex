@@ -1,0 +1,1648 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,booktabs,array,tikz}
+\usetikzlibrary{backgrounds,arrows.meta}
+\definecolor{ink}{HTML}{19263B}
+\definecolor{accent}{HTML}{5C5199}
+\definecolor{pale}{HTML}{E9E5F4}
+\definecolor{edge}{HTML}{60758B}
+\definecolor{group1}{HTML}{91C5DE}
+\definecolor{group2}{HTML}{F4AE75}
+\definecolor{group3}{HTML}{9DCFA8}
+\definecolor{group4}{HTML}{C2A9D8}
+\definecolor{highlight}{HTML}{12685E}
+
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{frametitle}{fg=ink,bg=pale}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{footline}{fg=edge}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+% Single-pass editors may lack the previous run's frame total.
+\newcommand{\frametotal}{\ifnum\inserttotalframenumber<2 79\else\inserttotalframenumber\fi}
+\setbeamertemplate{footline}{\hfill\scriptsize\insertframenumber/\frametotal\hspace{9mm}\vspace{3mm}}
+% Switch to "show notes" for the teaching prompts and suggested pacing.
+\setbeameroption{hide notes}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.18}
+\newcommand{\answer}[1]{\textcolor{highlight}{\textbf{#1}}}
+\newcommand{\key}[2]{\tikz[baseline=-0.55ex]{\node[circle,draw=ink!75,fill=group#1,minimum size=3.1mm,inner sep=0pt] {};}~#2}
+\tikzset{
+  person/.style={circle,draw=ink!75,line width=.55pt,inner sep=0pt,
+    minimum size=6.4mm,font=\scriptsize\bfseries,text=ink},
+  plain/.style={fill=pale}, observed/.style={fill=group\obs},
+  detected/.style={fill=group\det},
+  link/.style={draw=edge!78,line width=.61pt},
+  actor/.style={person,fill=pale,draw=accent,minimum size=7.6mm,font=\small\bfseries},
+  tie/.style={draw=edge,line width=1.05pt},
+  closed/.style={draw=highlight,line width=1.55pt}
+}
+\title{Network structure}
+\subtitle{Reciprocity, cohesion, homophily, communities and permutation tests}
+\author{Petro Tolochko}
+\institute{University of Vienna\\Advanced Data Analysis III}
+\date{2026}
+
+% One arrow records a nomination. Two heads stand for both directions.
+\tikzset{
+  nomination/.style={draw=accent,line width=1.05pt,-{Stealth[length=2.7mm,width=2mm]}},
+  mutual/.style={draw=highlight,line width=1.05pt,
+     {Stealth[length=2.7mm,width=2mm]}-{Stealth[length=2.7mm,width=2mm]}},
+  nameplate/.style={draw=accent,fill=pale,rounded corners=2pt,
+     inner xsep=5pt,inner ysep=3pt,font=\small\bfseries},
+  tinyarc/.style={draw=ink,line width=.73pt,-{Stealth[length=1.7mm,width=1.45mm]}},
+  tinyboth/.style={draw=highlight,line width=.75pt,
+     {Stealth[length=1.7mm,width=1.45mm]}-{Stealth[length=1.7mm,width=1.45mm]}}
+}
+% Each mini-diagram has three dyads, ordered left-top, top-right, left-right.
+% 0 = absent, 1 = forward, 2 = reverse, 3 = mutual.
+\newcommand{\dyadmark}[3]{%
+  \ifcase#1\relax
+  \or\draw[tinyarc] (#2)--(#3);
+  \or\draw[tinyarc] (#3)--(#2);
+  \or\draw[tinyboth] (#2)--(#3);
+  \fi}
+\newcommand{\triadicon}[4]{%
+  \begin{tikzpicture}[baseline=-.5ex]
+    \node[anchor=east,font=\small\bfseries] at (-.20,0) {#1};
+    \foreach \who/\xx/\yy in {a/0/-.42,b/.79/.45,c/1.58/-.42}{
+      \node[circle,inner sep=0pt,minimum size=2.4mm,fill=accent] (\who) at (\xx,\yy) {};
+    }
+    \dyadmark{#2}{a}{b}
+    \dyadmark{#3}{b}{c}
+    \dyadmark{#4}{a}{c}
+  \end{tikzpicture}%
+}
+
+% Full names make it possible to trace a particular tie across the two views.
+\newcommand{\shopneighbours}[3]{%
+  \begin{tikzpicture}
+    \foreach \who [count=\pos] in {#2}{
+      \node[nameplate,font=\footnotesize,inner xsep=3pt] (n\pos)
+        at ({2.27*cos(90-72*(\pos-1))},{1.78*sin(90-72*(\pos-1))}) {\who};
+    }
+    \ifnum#1=1
+      \node[nameplate,fill=group1,draw=ink] (worker) at (0,0) {#3};
+      \foreach \pos in {1,...,5}{\draw[tie] (worker)--(n\pos);}
+    \else
+      \foreach \a/\b in {#3}{\draw[tie] (n\a)--(n\b);}
+    \fi
+  \end{tikzpicture}%
+}
+
+% Same six people and five ties as in the centrality lecture.
+\newcommand{\sixpeople}[1]{%
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \foreach \who/\xx/\yy in {A/0/1.9,B/2.1/1.9,C/1.05/0,D/4/0,E/4/1.9,F/5.6/0}{
+      \node[actor] (\who) at (\xx,\yy) {\who};
+    }
+    \foreach \a/\b in {A/B,A/C,B/C,C/D,D/E}{\draw[tie] (\a)--(\b);}
+    #1
+  \end{tikzpicture}%
+}
+% Omit the focal actor and space the neighbours evenly on a circle.
+\newcommand{\contacts}[3][5]{%
+  \begin{tikzpicture}
+    \foreach \who [count=\pos] in {#2}{
+      \node[actor,font=\scriptsize\bfseries] (\who) at ({90-360*(\pos-1)/#1}:1.55) {\who};
+    }
+    \foreach \a/\b in {#3}{\draw[tie] (\a)--(\b);}
+  \end{tikzpicture}%
+}
+\newcommand{\twotriangles}{%
+  \begin{tikzpicture}
+    \foreach \who/\xx/\yy/\col in {A/0/0/1,B/0/2/1,C/1.65/1/1,D/3.95/1/2,E/5.6/0/2,F/5.6/2/2}{
+      \node[actor,fill=group\col,draw=ink] (\who) at (\xx,\yy) {\who};
+    }
+    \foreach \a/\b in {A/B,A/C,B/C,D/E,E/F,D/F}{\draw[tie] (\a)--(\b);}
+    \draw[tie,dashed] (C)--(D);
+  \end{tikzpicture}%
+}
+% The diagrams below reproduce all binary ties in the course CSV files.
+% The classroom views use one layout and the two seat assignments from the workbook.
+% Dark ties link students with the same table label in the current assignment.
+\newcommand{\classlink}[3][]{%
+  \ifnum\csname seat#2\endcsname=\csname seat#3\endcsname\relax
+    \draw[highlight,line width=1.05pt] (v#2) to[#1] (v#3);
+  \else
+    \draw[edge!54,line width=.55pt] (v#2) to[#1] (v#3);
+  \fi}
+
+% ID, x, y, recorded table, shuffled table (set.seed(42), roster order).
+\newcommand{\classgraph}[1]{%
+  \begin{tikzpicture}[x=.72cm,y=.67cm]
+    \foreach \id/\xx/\yy/\recorded/\shuffled in {
+      1/7.27/2.90/1/3,2/0.36/1.87/1/1,3/3.29/4.01/3/3,
+      4/5.31/0.22/4/1,5/8.80/2.63/2/2,6/5.06/4.17/1/1,
+      7/2.67/2.12/2/4,8/3.87/5.30/3/1,9/3.77/0.00/4/1,
+      10/7.52/0.84/4/4,11/8.45/4.83/1/1,12/6.55/3.76/2/4,
+      14/4.15/1.11/4/2,15/1.11/0.00/4/4,16/1.94/1.26/1/4,
+      17/6.13/2.35/2/4,18/1.91/3.50/3/3,19/6.59/0.16/4/2,
+      20/0.13/5.00/4/2,21/4.22/2.34/1/3,22/5.02/5.30/3/3,
+      23/4.25/3.45/3/4,24/5.57/1.39/4/4}{
+      \expandafter\xdef\csname seat\id\endcsname{#1}%
+      \node[person,minimum size=4.4mm,fill=group#1] (v\id) at (\xx,\yy) {#1};
+    }
+    \begin{scope}[on background layer]
+    \foreach \a/\b in {
+      1/5,1/6,1/10,1/11,1/23,2/7,2/16,3/6,3/8,3/18,
+      3/22,3/23,3/24,4/9,4/10,4/14,4/19,4/21,5/12,5/17,
+      6/8,6/21,6/22,6/23,7/12,7/16,7/23,7/24,8/12,8/18,
+      8/22,8/24,9/14,9/24,10/14,10/24,11/12,12/17,12/21,12/22,
+      14/18,14/19,14/24,16/17,16/21,17/19,17/22,17/24,18/20,18/21,
+      18/23,19/24,21/23,22/23}{
+      \classlink{\a}{\b}
+    }
+    \classlink[bend right=13]{1}{21}
+    \classlink[bend left=13]{1}{24}
+    \classlink[bend right=13]{3}{12}
+    \classlink[bend left=13]{6}{18}
+    \classlink[bend left=13]{18}{22}
+    \end{scope}
+  \end{tikzpicture}%
+}
+
+% Node fields are ID, x, y, printed label, observed group and Louvain group.
+% Select a colouring with the macro argument: plain, observed or detected.
+\newcommand{\karategraph}[1]{%
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \foreach \id/\xx/\yy/\lab/\obs/\det in {
+      1/2.39/2.30/H/1/1,2/3.93/2.14/2/1/1,3/4.37/3.83/3/1/1,
+      4/2.38/3.73/4/1/1,5/1.06/2.63/5/1/2,6/1.15/1.33/6/1/2,
+      7/0.05/2.06/7/1/2,8/2.99/4.42/8/1/1,9/5.50/2.83/9/1/3,
+      10/5.38/5.30/10/2/1,11/0.22/3.60/11/1/2,12/2.40/0.00/12/1/1,
+      13/1.61/4.90/13/1/1,14/3.89/3.06/14/1/1,15/8.13/4.48/15/2/3,
+      16/9.00/3.00/16/2/3,17/0.00/0.79/17/1/2,18/3.28/0.50/18/1/1,
+      19/8.51/1.36/19/2/3,20/4.97/1.40/20/1/1,21/9.00/4.14/21/2/3,
+      22/4.13/0.08/22/1/1,23/8.06/0.55/23/2/3,24/7.04/1.11/24/2/4,
+      25/5.05/0.00/25/2/4,26/6.86/0.00/26/2/4,27/7.71/5.30/27/2/3,
+      28/6.04/1.76/28/2/4,29/5.70/4.44/29/2/4,30/6.77/4.92/30/2/3,
+      31/6.11/3.66/31/2/3,32/5.81/0.55/32/2/4,33/8.17/2.59/33/2/3,
+      34/7.27/3.40/A/2/3}{
+      \node[person,#1] (v\id) at (\xx,\yy) {\lab};
+    }
+    \begin{scope}[on background layer]
+    \foreach \a/\b in {
+      1/2,1/4,1/5,1/6,1/7,1/8,1/9,1/11,1/12,1/13,
+      1/14,1/18,1/20,1/22,1/32,2/4,2/14,2/18,2/20,2/22,
+      3/4,3/8,3/9,3/10,3/14,3/29,3/33,4/8,4/13,4/14,
+      5/7,5/11,6/7,6/11,6/17,7/17,9/31,9/33,9/34,10/34,
+      14/34,15/33,15/34,16/33,16/34,19/33,20/34,21/33,21/34,23/33,
+      23/34,24/26,24/28,24/30,24/33,24/34,25/26,25/28,25/32,26/32,
+      27/30,27/34,28/34,29/34,30/34,31/34,32/33,33/34}{
+      \draw[link] (v\a) -- (v\b);
+    }
+    \draw[link] (v1) to[bend left=13] (v3);
+    \draw[link] (v2) to[bend right=13] (v3);
+    \draw[link] (v2) to[bend left=13] (v8);
+    \draw[link] (v2) to[bend left=13] (v31);
+    \draw[link] (v3) to[bend right=13] (v28);
+    \draw[link] (v19) to[bend left=13] (v34);
+    \draw[link] (v29) to[bend left=13] (v32);
+    \draw[link] (v30) to[bend left=13] (v33);
+    \draw[link] (v31) to[bend right=13] (v33);
+    \draw[link] (v32) to[bend right=13] (v34);
+    \end{scope}
+  \end{tikzpicture}%
+}
+
+% Topic numbers and titles on the dividers link back to the contents slide.
+\newcommand{\topicnumber}[1]{\ifnum#1<9 0#1\else A\fi}
+\setbeamertemplate{section in toc}{%
+  \leavevmode\makebox[9mm][l]{\color{accent}\bfseries\topicnumber{\inserttocsectionnumber}}%
+  \inserttocsection\par}
+\tikzset{
+  topic node/.style={circle,draw=accent,fill=white,inner sep=0pt,
+    minimum size=5.8mm,line width=1pt,font=\small\bfseries},
+  topic focus/.style={topic node,fill=accent,draw=accent,text=white},
+  topic link/.style={draw=edge!80,line width=1.15pt}
+}
+% Arguments are the topic summary, the diagram and the presenter notes.
+\newcommand{\topicpage}[3]{%
+  \begingroup
+  \setbeamercolor{background canvas}{bg=pale!75}
+  \begin{frame}
+    \begin{columns}[c,onlytextwidth]
+    \column{.605\textwidth}\raggedright
+    \hyperlink{topics}{\color{accent}\large\bfseries
+      \ifnum\value{section}<9 Topic \topicnumber{\thesection}\else Appendix\fi}\par
+    \medskip
+    {\LARGE\bfseries\hyperlink{topics}{\secname}\par}
+    \bigskip
+    {\large #1\par}
+    \column{.36\textwidth}\centering
+    \begin{tikzpicture}
+      #2
+    \end{tikzpicture}
+    \end{columns}
+    \note{#3}
+  \end{frame}
+  \endgroup
+}
+
+\begin{document}
+
+\begin{frame}{Social Network Analysis\quad Session 5}
+\titlepage
+\note{0--1 min. Start with the nominations of three students and build up to the question of whether an unusually large number of discussion ties fall within tables.}
+\end{frame}
+
+\begin{frame}[label=topics]{Today's topics}
+\tableofcontents
+\note{Select a topic title to jump to its opening slide. Select the topic number or title on a divider to return here.}
+\end{frame}
+
+% Dyads and reciprocity, 0--20 minutes
+\section{Dyads and reciprocity}
+\topicpage{A mutual pair counts as two nominations but only one pair.}{
+  \node[topic focus,minimum size=10mm] (a) at (0,0) {A};
+  \node[topic node,minimum size=10mm] (b) at (3.55,0) {B};
+  \draw[nomination,very thick] (a) to[bend left=40] (b);
+  \draw[nomination,draw=highlight,very thick] (b) to[bend left=40] (a);
+}{A mutual pair contributes two nominations to the edge count and one pair to the dyad count.}
+
+\begin{frame}{Three nominations link two pairs of students}
+Students named the classmates they had discussed a course exercise with during this class.
+\par\bigskip
+\begin{columns}[c,onlytextwidth]
+\column{.45\textwidth}\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Who replied & Who they named\\
+\midrule
+S1 & S6\\
+S6 & S1\\
+S1 & S5\\
+\bottomrule
+\end{tabular}
+\column{.51\textwidth}
+A \textbf{nomination} is one student naming another as a discussion partner.
+
+\medskip S1 and S6 named each other. S1 also named S5, who did not name S1.
+\end{columns}
+\note{1--4 min. The first two rows refer to the same pair. A student may forget to name a partner. Neither S5 nor S6 named the other.}
+\end{frame}
+
+\begin{frame}{A dyad is one pair of people}
+For each pair, check both directions. Each arrow represents one nomination and points to the student who was named.
+\begin{center}
+\begin{tikzpicture}
+  \foreach \xx/\leftID/\rightID/\kind/\caption in
+    {0/S5/S6/Null/Neither named the other,
+     4.65/S1/S5/Asymmetric/Only S1 named S5,
+     9.3/S1/S6/Mutual/Each named the other}{
+    \begin{scope}[xshift=\xx cm]
+      \node[font=\bfseries] at (0,1.08) {\kind};
+      \node[actor] (a\leftID\rightID) at (-1.13,0) {\leftID};
+      \node[actor] (b\leftID\rightID) at (1.13,0) {\rightID};
+      \node[font=\small] at (0,-.96) {\caption};
+    \end{scope}
+  }
+  \draw[nomination] (aS1S5)--(bS1S5);
+  \draw[mutual] (aS1S6)--(bS1S6);
+\end{tikzpicture}
+\end{center}
+\textbf{Reciprocity} asks how often a nomination has a matching arrow pointing back.
+\note{4--6 min. Call the three counts N for null, A for asymmetric and M for mutual. The double-headed line is shorthand for two nominations in opposite directions. Swapping the order of the two names gives the same dyad.}
+\end{frame}
+
+\begin{frame}{Counting nominations and counting pairs}
+\begin{center}
+\begin{tikzpicture}
+  \node[actor] (s6) at (0,0) {S6};
+  \node[actor] (s1) at (3.4,0) {S1};
+  \node[actor] (s5) at (6.8,0) {S5};
+  \draw[nomination,draw=highlight] (s6) to[bend left=22] (s1);
+  \draw[nomination,draw=highlight] (s1) to[bend left=22] (s6);
+  \draw[nomination] (s1)--(s5);
+\end{tikzpicture}
+\end{center}
+\begin{columns}[T,onlytextwidth]
+\column{.47\textwidth}
+\textbf{Count nominations}
+
+\medskip \answer{2 of 3 nominations} are reciprocated.
+\column{.47\textwidth}
+\textbf{Count pairs with a nomination}
+
+\medskip \answer{1 of 2 pairs} has mutual nominations.
+\end{columns}
+\bigskip
+S1 and S6 contribute two nominations but only one pair.
+\note{6--9 min. S5 and S6 have no tie. Using all three possible pairs would instead measure the prevalence of mutual ties among all pairs, including those with no nominations.}
+\end{frame}
+
+\begin{frame}{From 100 rows to 95 nominations and 59 pairs}
+The 23 students form $\binom{23}{2}=253$ possible pairs. Removing three self-nominations and two duplicate rows leaves 95 distinct nominations.
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Dyad type & Pairs & Arrows per pair & Arrows\\
+\midrule
+Null ($N$) & 194 & 0 & 0\\
+Asymmetric ($A$) & 23 & 1 & 23\\
+Mutual ($M$) & 36 & 2 & 72\\
+\midrule
+Total & 253 & & 95\\
+\bottomrule
+\end{tabular}
+\end{center}
+Only $23+36=59$ pairs have at least one nomination.
+\note{9--12 min. When two students nominate each other, each contributes one arrow. A duplicate here means the same person listed the same partner again. Count all 23 roster members, including S15. Source: classroom discussion CSVs, directed simple graph.}
+\end{frame}
+
+\begin{frame}{Two measures of classroom reciprocity}
+\textbf{Edge-based reciprocity} gives the share of nominations that are reciprocated.
+\[
+ r_{\rm edge}=\frac{2M}{2M+A}
+   =\frac{2\times36}{2\times36+23}=\frac{72}{95}\approx\answer{75.8\%}
+\]
+\textbf{Dyad-based reciprocity} gives the share of linked pairs in which both students nominated each other.
+\[
+ r_{\rm dyad}=\frac{M}{M+A}
+   =\frac{36}{36+23}=\frac{36}{59}\approx\answer{61.0\%}
+\]
+\note{12--15 min. The stricter rule keeps 36 of the 59 pairs, or 61.0 percent. The two statistics weight mutual dyads differently. In igraph, the default reciprocity mode counts arrows and ratio counts linked dyads. Source: \href{https://r.igraph.org/reference/reciprocity.html}{igraph reciprocity}.}
+\end{frame}
+
+\begin{frame}{Interpreting a one-way nomination}
+\begin{columns}[T,onlytextwidth]
+\column{.475\textwidth}
+\textbf{Classroom discussion}
+\[
+  \mathrm{S1}\longrightarrow\mathrm{S5}
+\]
+S1 recalled a discussion with S5. S5 did not list S1.
+
+\medskip Here, mutual nominations mean both students named each other as discussion partners.
+\column{.475\textwidth}
+\textbf{Sampson's monastery}
+\[
+  \mathrm{Albert}\longrightarrow\mathrm{Boniface}
+\]
+Albert named Boniface among the novices he liked most. Boniface did not list Albert.
+
+\medskip Reciprocity measures how often these positive choices are mutual.
+\end{columns}
+\bigskip
+The novices could usually name only three people. Boniface may have liked Albert without ranking him among his top three.
+\note{15--18 min. A person can like someone without ranking them among the top three. The monastery file uses the final survey wave and permits ties in rankings. A missing nomination in the classroom could reflect recall or nonresponse. Source: Sampson's novitiate study, samplk3 in the course monastery files.}
+\end{frame}
+
+\begin{frame}{Three ways to code a one-way nomination}
+S1 named S5 and S5 did not name S1. The research question determines how we code this pair.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Rule & Representation\\
+\midrule
+Keep individual nominations & Keep $\mathrm{S1}\to\mathrm{S5}$.\\
+Accept at least one nomination & Include the pair once.\\
+Require mutual nominations & Leave the pair out.\\
+\bottomrule
+\end{tabular}
+\end{center}
+A single undirected line hides whether one student named the other or both nominated each other.
+\note{18--20 min. Keep the directed graph for the next example. Save a separate undirected copy for clustering. Revisit these rules when students repeat the permutation test with mutual nominations.}
+\end{frame}
+
+% Directed triads, 20--29 minutes
+\section{Directed triads}
+\topicpage{The direction of a single nomination can turn a transitive triad into a cycle.}{
+  \node[topic node,minimum size=9mm] (a) at (0,0) {A};
+  \node[topic node,minimum size=9mm] (b) at (1.85,3.05) {B};
+  \node[topic node,minimum size=9mm] (c) at (3.7,0) {C};
+  \draw[nomination,very thick] (a)--(b);
+  \draw[nomination,very thick] (b)--(c);
+  \draw[nomination,draw=highlight,line width=1.8pt] (a)--(c);
+}{Trace the route through B. Reversing the green arrow completes the cycle from C back to A.}
+
+\begin{frame}{A triad consists of three people and all their ties}
+In the monastery survey, an arrow points to a novice the respondent named among his favourites.
+
+\begin{center}
+\begin{tikzpicture}
+  \node[nameplate] (a) at (0,0) {Albert};
+  \node[nameplate] (b) at (3.4,1.65) {Boniface};
+  \node[nameplate] (c) at (6.8,0) {Gregory};
+  \draw[nomination] (a)--(b);
+  \draw[nomination] (b)--(c);
+  \draw[nomination,draw=highlight] (a)--(c);
+\end{tikzpicture}
+\end{center}
+Albert named both Boniface and Gregory. Boniface also named Gregory. The direct nomination and the two-step path end at the same person.
+\note{20--22 min. This is the complete set of nominations among these three novices. The two-step path describes a pattern of choices. It gives no evidence that one novice influenced another.}
+\end{frame}
+
+\begin{frame}{Transitive and cyclic triads in the monastery}
+\begin{columns}[T,onlytextwidth]
+\column{.48\textwidth}\centering
+\textbf{Transitive (\texttt{030T})}\par\medskip
+\begin{tikzpicture}
+  \node[nameplate] (a) at (0,0) {Albert};
+  \node[nameplate] (b) at (2.05,1.85) {Boniface};
+  \node[nameplate] (c) at (4.1,0) {Gregory};
+  \draw[nomination] (a)--(b);
+  \draw[nomination] (b)--(c);
+  \draw[nomination,draw=highlight] (a)--(c);
+\end{tikzpicture}
+\par\medskip\raggedright
+Albert names Gregory directly. We can also follow two arrows from Albert to Gregory via Boniface.
+\column{.48\textwidth}\centering
+\textbf{Cyclic (\texttt{030C})}\par\medskip
+\begin{tikzpicture}
+  \node[nameplate] (a) at (0,0) {Peter};
+  \node[nameplate] (b) at (2.05,1.85) {Louis};
+  \node[nameplate] (c) at (4.1,0) {Victor};
+  \draw[nomination] (a)--(b);
+  \draw[nomination] (b)--(c);
+  \draw[nomination,draw=highlight] (c)--(a);
+\end{tikzpicture}
+\par\medskip\raggedright
+Peter names Louis, Louis names Victor and Victor names Peter. Following the arrows brings us back to Peter.
+\end{columns}
+\bigskip
+Removing the arrowheads turns both patterns into the same undirected triangle.
+\note{22--24 min. Both triples are actual induced subgraphs from the final monastery survey. The green arrow distinguishes the two patterns. The entire graph has three 030T triads and one 030C. Erasing direction produces the same undirected triangle in both cases.}
+\end{frame}
+
+\begin{frame}{How to read a triad code}
+A triad has three pairs, so the three digits in \textbf{MAN notation} always add up to 3.
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Code & \textbf{M}utual ($\leftrightarrow$) & \textbf{A}symmetric ($\rightarrow$) & \textbf{N}ull (no tie)\\
+\midrule
+\texttt{210}  & 2 & 1 & 0\\
+\texttt{111D} & 1 & 1 & 1\\
+\texttt{021U} & 0 & 2 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+Letters distinguish patterns with the same counts. Only one pattern fits \texttt{210}.
+\begin{center}
+\setlength{\tabcolsep}{10pt}
+\begin{tabular}{@{}lll@{}}
+\answer{D}own & \texttt{021D} \ $A\leftarrow B\rightarrow C$ & \texttt{111D} \ $A\leftrightarrow B\leftarrow C$\\
+\answer{U}p & \texttt{021U} \ $A\rightarrow B\leftarrow C$ & \texttt{111U} \ $A\leftrightarrow B\rightarrow C$\\
+\answer{C}hain or cycle & \texttt{021C} \ $A\rightarrow B\rightarrow C$ & \texttt{030C} \ $A\rightarrow B\rightarrow C\rightarrow A$\\
+\answer{T}ransitive & \multicolumn{2}{l@{}}{\texttt{030T} \ $A\rightarrow B\rightarrow C$ \ plus a direct $A\rightarrow C$}\\
+\end{tabular}
+\end{center}
+\note{24--26 min. Start with 210. The two mutual pairs contribute four nominations and the one-way pair adds a fifth. For 021U, B receives both nominations. In 021D, B makes both. For 111D, the third person nominates a member of the mutual pair. In 111U, a member of that pair nominates the third person. Up and down are conventional names. Rotating a drawing leaves the code unchanged.}
+\end{frame}
+
+\begin{frame}{The 16 possible directed triads}
+The digits count \textbf{mutual}, \textbf{asymmetric} and \textbf{null} pairs, in that order.
+\begin{center}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}cccc@{}}
+\triadicon{003}{0}{0}{0} & \triadicon{012}{1}{0}{0} & \triadicon{102}{3}{0}{0} & \triadicon{021D}{2}{1}{0}\\[6pt]
+\triadicon{021U}{1}{2}{0} & \triadicon{021C}{1}{1}{0} & \triadicon{111D}{3}{2}{0} & \triadicon{111U}{3}{1}{0}\\[6pt]
+\triadicon{030T}{1}{1}{1} & \triadicon{030C}{1}{1}{2} & \triadicon{201}{3}{3}{0} & \triadicon{120D}{2}{1}{3}\\[6pt]
+\triadicon{120U}{1}{2}{3} & \triadicon{120C}{1}{1}{3} & \triadicon{210}{1}{3}{3} & \triadicon{300}{3}{3}{3}
+\end{tabular}
+\end{center}
+\centering\small A double-headed arrow represents two nominations.
+\note{26--27 min. This is a visual reference. Letters distinguish arrangements with the same counts. Students need only recognise that every triple belongs to one type. Relabelling the same three people does not create a new type. Source: Davis and Leinhardt (1972), \href{https://r.igraph.org/reference/triad_census.html}{igraph triad census}.}
+\end{frame}
+
+\begin{frame}{A triad census counts the full pattern of arrows}
+\begin{columns}[c,onlytextwidth]
+\column{.44\textwidth}\centering
+\begin{tikzpicture}
+  \node[actor] (a) at (0,0) {S1};
+  \node[actor] (b) at (2,2.4) {S6};
+  \node[actor] (c) at (4,0) {S21};
+  \draw[mutual] (a)--(b);
+  \draw[mutual] (b)--(c);
+  \draw[mutual] (a)--(c);
+\end{tikzpicture}
+\par\medskip All three pairs are mutual.
+\column{.52\textwidth}
+A \textbf{triad census} counts each set of three people once, using every arrow between them.
+
+\medskip We can follow S1 to S6 to S21 and also go directly from S1 to S21. All three return arrows are present too.
+\end{columns}
+\bigskip
+The census counts this trio as \texttt{300}. Of the 1,771 classroom trios, 16 have this pattern. None has exactly the arrows in \texttt{030T} or \texttt{030C}.
+\note{27--29 min. The classroom contains 23 choose 3 triples. A zero census count for a pure type can coexist with many embedded two-step paths and shortcuts.}
+\end{frame}
+
+% Closure and clustering, 29--50 minutes
+\section{Triadic closure and clustering}
+\topicpage{Clustering measures how often two neighbours of the same person are connected.}{
+  \node[topic focus,minimum size=9mm] (ego) at (0,0) {};
+  \foreach \i in {1,...,5}{
+    \node[topic node] (p\i) at ({90-72*(\i-1)}:2.05) {};
+    \draw[topic link] (ego)--(p\i);
+  }
+  \foreach \i/\j in {1/2,2/3,4/5}{\draw[closed] (p\i)--(p\j);}
+}{The five contacts have ten possible ties between them. The green lines show three. Return to this drawing when introducing local clustering.}
+
+\begin{frame}{From nominations to discussion ties}
+\begin{center}
+\begin{tikzpicture}
+  \foreach \xx/\caption in {0/Nominations,6.6/Discussion ties}{
+    \begin{scope}[xshift=\xx cm]
+      \node[font=\bfseries] at (0,1.2) {\caption};
+      \node[actor] (s6) at (-2.05,0) {S6};
+      \node[actor] (s1) at (0,0) {S1};
+      \node[actor] (s5) at (2.05,0) {S5};
+      \ifdim\xx pt=0pt
+        \draw[mutual] (s6)--(s1);
+        \draw[nomination] (s1)--(s5);
+      \else
+        \draw[tie] (s6)--(s1)--(s5);
+      \fi
+    \end{scope}
+  }
+\end{tikzpicture}
+\end{center}
+We draw one undirected discussion tie if \textbf{at least one student} nominated the other.
+
+\medskip S1 links S5 and S6. Neither nominated the other, so these three students form an \textbf{open triplet}.
+\note{29--30 min. We now treat the data as a simple undirected graph. Focus on the ties among a student's neighbours.}
+\end{frame}
+
+\begin{frame}{Open and closed triplets}
+\begin{columns}[c,onlytextwidth]
+\column{.48\textwidth}\centering
+\textbf{Open triplet}\par\medskip
+\begin{tikzpicture}
+  \node[actor] (a) at (0,0) {A};
+  \node[actor] (b) at (3.4,0) {B};
+  \node[actor,fill=group1] (c) at (1.7,1.8) {C};
+  \draw[tie] (a)--(c)--(b);
+\end{tikzpicture}
+\par\medskip A and B both know C.
+\column{.48\textwidth}\centering
+\textbf{Closed triplet}\par\medskip
+\begin{tikzpicture}
+  \node[actor] (a) at (0,0) {A};
+  \node[actor] (b) at (3.4,0) {B};
+  \node[actor,fill=group1] (c) at (1.7,1.8) {C};
+  \draw[tie] (a)--(c)--(b);
+  \draw[closed] (a)--(b);
+\end{tikzpicture}
+\par\medskip A and B also know each other.
+\end{columns}
+\bigskip
+A centre C and two of C's neighbours form a \textbf{centred triplet}. It is closed if the two neighbours share a tie.
+\note{30--31 min. Work with simple undirected graphs. A pair of neighbours is unordered, so reversing A and B does not produce a new triplet centred at C.}
+\end{frame}
+
+\begin{frame}{A triangle can form in several ways}
+\begin{columns}[c,onlytextwidth]
+\column{.43\textwidth}\centering
+\begin{tikzpicture}
+  \node[actor] (a) at (0,0) {A};
+  \node[actor] (b) at (3.9,0) {B};
+  \node[actor,fill=group1] (c) at (1.95,2.4) {C};
+  \draw[tie] (a)--(c)--(b);
+  \draw[closed] (a)--(b);
+\end{tikzpicture}
+\column{.53\textwidth}
+\textbf{Triadic closure} occurs when two people who share a contact form a tie.
+
+\medskip Perhaps C introduced them. Perhaps all three joined the same project and met at once.
+\end{columns}
+\bigskip
+A single snapshot shows the triangle. To establish the order in which the ties formed, we would need observations over time.
+\note{31--33 min. A single observation establishes the triangle. Repeated observations could establish the sequence. Even that sequence would leave shared settings as a possible explanation.}
+\end{frame}
+
+\begin{frame}{Local clustering measures the density among neighbours}
+Let $k_i$ be the number of neighbours of person $i$. Let $t_i$ count the ties \emph{among} those neighbours.
+
+\[
+ C_i=\frac{\text{observed ties among neighbours}}{\text{possible pairs of neighbours}}
+    =\frac{t_i}{\binom{k_i}{2}} .
+\]
+\medskip
+For example, suppose a student has four partners. Each can pair with three others. Dividing by two counts each pair once.
+\[
+ \binom{4}{2}=\frac{4\times3}{2}=6.
+\]
+If three of those pairs also discussed the exercise, $C_i=3/6=\answer{0.50}$.
+\note{33--35 min. Local clustering is the density of the graph formed by the neighbours alone. Including the focal actor would add a guaranteed tie to every neighbour.}
+\end{frame}
+
+\begin{frame}{Local clustering around C}
+\begin{columns}[c,onlytextwidth]
+\column{.47\textwidth}\centering
+\sixpeople{\draw[closed] (A)--(B);}
+\column{.50\textwidth}
+In our six-person example, C has A, B and D as neighbours.
+\par\medskip
+\begin{tabular}{@{}lc@{}}
+\toprule
+Pair & Direct tie\\
+\midrule
+A and B & \answer{Yes}\\
+A and D & No\\
+B and D & No\\
+\bottomrule
+\end{tabular}
+\end{columns}
+\bigskip
+Only A and B form a triangle with C. Thus $C_C=1/3$.
+
+\note{35--38 min. Use the same six-person example as in the previous lecture. Contrast D, whose two neighbours share no tie, with E, who has only one neighbour.}
+\end{frame}
+
+\begin{frame}{Zero and undefined clustering mean different things}
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Centre & Degree & Possible pairs & Tied pairs & Local clustering\\
+\midrule
+A & 2 & 1 & 1 & $1$\\
+B & 2 & 1 & 1 & $1$\\
+C & 3 & 3 & 1 & $1/3$\\
+D & 2 & 1 & 0 & $0$\\
+E & 1 & 0 & 0 & undefined\\
+F & 0 & 0 & 0 & undefined\\
+\bottomrule
+\end{tabular}
+\par\medskip\raggedright
+D has a pair of neighbours who lack a tie. E and F have no pair to check. For them, \texttt{igraph} returns \texttt{NaN} by default.
+\note{38--39 min. Distinguish an open triplet from the absence of a possible triplet. Keep E and F in the graph even when omitting their undefined local values from the mean. Source: R igraph transitivity documentation, isolates argument.}
+\end{frame}
+
+\begin{frame}{One triangle gives three closed triplets}
+\begin{center}
+\begin{tikzpicture}
+  \foreach \centreID/\xx in {A/0,B/4.5,C/9}{
+    \begin{scope}[xshift=\xx cm]
+      \node[actor] (A) at (0,1.9) {A};
+      \node[actor] (B) at (-1.35,0) {B};
+      \node[actor] (C) at (1.35,0) {C};
+      \draw[tie] (A)--(B)--(C)--(A);
+      \node[actor,fill=group1] at (\centreID) {\centreID};
+      \node[below,font=\small] at (0,-.55) {Centre \centreID};
+    \end{scope}
+  }
+\end{tikzpicture}
+\end{center}
+A is the centre once, B once and C once. If $T$ counts distinct triangles, the number of closed triplets is $3T$.
+\[
+ \text{Global transitivity}=
+ \frac{\text{closed triplets}}{\text{all centred triplets}}
+ =\frac{3T}{\displaystyle\sum_i \binom{k_i}{2}}.
+\]
+\note{39--41 min. Trace each pair of edges out of the blue vertex. The denominator includes both open and closed triplets. The three drawings show the same triangle counted with different centres.}
+\end{frame}
+
+\begin{frame}{Two ways to describe clustering in the same graph}
+\begin{columns}[c,onlytextwidth]
+\column{.475\textwidth}
+\textbf{Pick a person first.}
+
+\medskip Give each person with at least two neighbours equal weight.
+\[
+  \overline{C}=\frac{1+1+1/3+0}{4}
+  =\frac{7}{12}\approx .583
+\]
+\column{.475\textwidth}
+\textbf{Pick a triplet first.}
+
+\medskip Give each possible pair around each centre equal weight.
+\[
+  C_{\mathrm{global}}=\frac{1+1+1+0}{1+1+3+1}
+  =\frac{3}{6}=.500
+\]
+\end{columns}
+\bigskip
+C contributes three of the six triplets and just one of the four defined local scores. C's low score pulls the global value down.
+\note{41--43 min. A person with ten partners contributes 45 pairs and one with two contributes just one. The two statistics can differ in either direction.}
+\end{frame}
+
+\begin{frame}{Adding a tie between C and E}
+\begin{columns}[c,onlytextwidth]
+\column{.48\textwidth}\centering
+\textbf{Before}\par\medskip
+\sixpeople{}
+\column{.48\textwidth}\centering
+\textbf{After}\par\medskip
+\sixpeople{\draw[closed] (C)--(E);}
+\end{columns}
+\bigskip
+The new tie closes the triangle CDE. It also gives C a fourth neighbour, E.
+
+\medskip This creates three more pairs among C's neighbours. Only one of those pairs, D--E, has a tie.
+\note{43--46 min. The new pairs around C are A--E, B--E and D--E. The new tie also closes the triplet centred at D and creates a closed triplet centred at E.}
+\end{frame}
+
+\begin{frame}{C gains a triangle and keeps the same local score}
+\begin{columns}[c,onlytextwidth]
+\column{.465\textwidth}\centering
+\sixpeople{\draw[closed] (C)--(E);}
+\par\medskip
+The triangles are ABC and CDE.
+\column{.51\textwidth}
+C now has four neighbours. Among their six possible pairs, A--B and D--E have ties.
+\[
+ C_C=\frac{2}{\binom{4}{2}}=\frac{2}{6}=\frac{1}{3}.
+\]
+\end{columns}
+\bigskip
+The graph now has $1+1+6+1+1+0=10$ centred triplets.
+\[
+ C_{\mathrm{global}}=\frac{3\times 2}{10}=\answer{0.60},\quad
+ \text{up from }0.50.
+\]
+\note{46--48 min. Both the numerator and the denominator for C doubled. D's local score rose to one and E's became defined. F remains an isolate.}
+\end{frame}
+
+\begin{frame}{Same degree, different clustering}
+S1 and S6 each have seven discussion partners, giving 21 possible pairs in each drawing. Lines show recorded ties between partners.
+\par\medskip
+\begin{columns}[c,onlytextwidth]
+\column{.49\textwidth}\centering
+\textbf{Partners of S1}\par\medskip
+\contacts[7]{S10,S24,S5,S11,S21,S23,S6}{S10/S24,S21/S23,S21/S6,S23/S6}
+\par\medskip $C_{\mathrm{S1}}=4/21\approx\answer{.19}$
+\column{.49\textwidth}\centering
+\textbf{Partners of S6}\par\medskip
+\contacts[7]{S1,S21,S18,S8,S3,S22,S23}{S1/S21,S1/S23,S18/S21,S18/S22,S18/S23,S18/S3,S18/S8,S21/S23,S22/S23,S22/S3,S22/S8,S23/S3,S3/S8}
+\par\medskip $C_{\mathrm{S6}}=13/21\approx\answer{.62}$
+\end{columns}
+\note{48--50 min. S1 has 4 of 21 pairs tied, S6 has 13 of 21. The pictures show the induced graphs on the partners only. Return to this calculation in the workbook. Source: classroom discussion network. One nomination is enough to count a tie.}
+\end{frame}
+
+% Structural holes and brokerage, 50--65 minutes
+\section{Structural holes and brokerage}
+\topicpage{Someone who connects separate circles can pass information between them.}{
+  \node[topic focus,minimum size=8mm] (m) at (0,0) {};
+  \foreach \i/\x/\y in {a/-2.02/.52,b/-.86/1.82,c/-.70/.62,
+                          d/.70/-.62,e/.86/-1.82,f/2.02/-.52}{
+    \node[topic node] (\i) at (\x,\y) {};
+  }
+  \foreach \i/\j in {a/b,b/c,c/a,d/e,e/f,f/d}{\draw[topic link] (\i)--(\j);}
+  \draw[closed] (c)--(m)--(d);
+}{Use the tailor shop to distinguish an opportunity for brokerage from evidence that someone passed information between groups.}
+
+\begin{frame}{Two workers with five contacts each}
+Bruce Kapferer's data cover 39 workers in a Zambian tailor shop. A line joins two workers who regularly socialised.
+\begin{center}
+\begin{tabular}{@{}cc@{}}
+\shopneighbours{1}{Abraham,Chisokone,Lyashi,Seams,Zulu}{Nkumbula}
+&
+\shopneighbours{1}{Paulos,Kalamba,Ben,Mpundu,Mubanga}{Kalundwe}
+\end{tabular}
+\end{center}
+These diagrams show only the two workers' own ties. The ties among their contacts are hidden.
+\note{50--52 min. The data come from the first observation period in the Kapferer study. The two workers have the same degree. Their contacts have very different ties to one another.}
+\end{frame}
+
+\begin{frame}{The ties among each worker's contacts}
+\begin{center}
+\begin{tabular}{@{}cc@{}}
+\textbf{Nkumbula's contacts} & \textbf{Kalundwe's contacts}\\[3pt]
+\shopneighbours{0}{Abraham,Chisokone,Lyashi,Seams,Zulu}{1/2,1/3,1/4,1/5,2/3,2/4,2/5,3/4,3/5,4/5}
+&
+\shopneighbours{0}{Paulos,Kalamba,Ben,Mpundu,Mubanga}{3/4}\\
+$C_i=10/10=1$ & $C_i=1/10=.10$
+\end{tabular}
+\end{center}
+Kalundwe could introduce Paulos and Kalamba. The study recorded no direct tie between them.
+\note{52--55 min. Ben and Mpundu form the only observed pair on the right. Other workers outside these two pictures can still provide routes between them.}
+\end{frame}
+
+\begin{frame}{A structural hole creates an opportunity for brokerage}
+\begin{center}
+\begin{tikzpicture}
+  \node[nameplate] (k) at (0,0) {Kalamba};
+  \node[nameplate,fill=group1] (b) at (3.6,0) {Kalundwe};
+  \node[nameplate] (p) at (7.2,0) {Paulos};
+  \draw[tie] (k)--(b)--(p);
+  \draw[densely dashed,edge] (k.north) to[bend left=22] node[above,font=\small] {No direct tie} (p.north);
+\end{tikzpicture}
+\end{center}
+Suppose Paulos hears about a job opening. Kalundwe knows both workers and could pass the news to Kalamba.
+
+\medskip A \textbf{structural hole} is a gap between contacts who have little connection to one another. \textbf{Brokerage} means linking people across that gap.
+
+\medskip The network shows that Kalundwe could pass on the news. Messages from Paulos to Kalundwe and then from Kalundwe to Kalamba could show that he did.
+\note{55--58 min. The social ties are observed. The job opening is hypothetical. Messages about the opening with dates and senders could establish the sequence. Source: Burt (2004), Structural Holes and Good Ideas.}
+\end{frame}
+
+\begin{frame}{Overlapping contacts and redundant ties}
+\begin{columns}[T,onlytextwidth]
+\column{.48\textwidth}\centering
+\textbf{Overlapping contacts}\par\medskip
+\begin{tikzpicture}
+  \node[nameplate,fill=group1] (n) at (0,1.8) {Nkumbula};
+  \node[nameplate] (a) at (-1.9,0) {Abraham};
+  \node[nameplate] (s) at (1.9,0) {Seams};
+  \draw[tie] (a)--(n)--(s);
+  \draw[closed] (a)--(s);
+\end{tikzpicture}
+\par\medskip\raggedright
+Abraham can reach Seams directly. Nkumbula offers another route between them.
+\column{.48\textwidth}\centering
+\textbf{Less overlap}\par\medskip
+\begin{tikzpicture}
+  \node[nameplate,fill=group1] (n) at (0,1.8) {Kalundwe};
+  \node[nameplate] (a) at (-1.9,0) {Kalamba};
+  \node[nameplate] (s) at (1.9,0) {Paulos};
+  \draw[tie] (a)--(n)--(s);
+\end{tikzpicture}
+\par\medskip\raggedright
+Kalamba's only recorded contact in the entire shop is Kalundwe. Every path from Kalamba to Paulos passes through Kalundwe.
+\end{columns}
+\bigskip
+\textbf{Redundancy} describes how far one contact duplicates the access that other contacts provide.
+\note{58--60 min. Overlapping contacts may help people verify information or coordinate support. Separate circles may provide different job leads.}
+\end{frame}
+
+\begin{frame}{Burt's constraint measures how concentrated access is}
+A person can depend on a small number of contacts. Even with many contacts, several routes may lead back to the same people. Both patterns can raise \textbf{constraint}.
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Worker & Contacts & Local clustering & Constraint\\
+\midrule
+Nkumbula & 5 & 1.00 & .335\\
+Kalundwe & 5 & .10 & .222\\
+\bottomrule
+\end{tabular}
+\end{center}
+Kalundwe has lower constraint. His five contacts overlap less, which may give him more opportunities to broker.
+
+\medskip We use the whole shop because each contact's other ties determine how much weight to give an indirect route.
+\note{60--63 min. Each of Kalundwe's five contacts accounts for $1/5$ of his ties. Only Ben and Mpundu are linked to each other. In the full graph Ben has 7 contacts and Mpundu has 9. The indirect route to Ben via Mpundu therefore adds $(1/5)(1/9)$ to Ben's share. Add the direct and indirect shares for each contact, square each total, then sum.
+\[
+3(1/5)^2 + (1/5 + 1/45)^2 + (1/5 + 1/35)^2 \simeq .222.
+\]
+The result is an index. See \href{https://r.igraph.org/reference/constraint.html}{igraph constraint}.}
+\end{frame}
+
+\begin{frame}{Removing one worker can isolate a colleague}
+The original graph has one component of 39 workers. Remove each worker from a fresh copy.
+\begin{center}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Worker removed & Component sizes & Kalamba's position\\
+\midrule
+Nkumbula & 38 & Still connected via Kalundwe\\
+Kalundwe & 37 and 1 & Loses the only recorded tie\\
+\bottomrule
+\end{tabular}
+\end{center}
+Low constraint suggests room for brokerage. Removing Kalundwe shows precisely which worker depends on that position for access to the shop.
+\note{63--65 min. With a direct tie to Paulos, Kalamba could still reach the other workers through him. Kalundwe would lose the exclusive position on this route. Low constraint alone does not establish an articulation point. Next, look at how a shared setting can create opportunities to meet.}
+\end{frame}
+
+% Mixing and homophily, 65--85 minutes
+\section{Mixing and homophily}
+\topicpage{Seating shapes opportunities for discussion. We can compare pairs within and across tables.}{
+  \foreach \i/\x/\y/\g in {a/0/1.65/1,b/1.23/3.05/1,c/1.64/1.58/1,
+                             d/2.9/2.5/2,e/3.8/.85/2,f/2.03/0/2}{
+    \node[topic node,draw=ink,fill=group\g,minimum size=8mm] (\i) at (\x,\y) {\g};
+  }
+  \foreach \i/\j in {a/b,b/c,c/a,d/e,e/f,f/d}{\draw[topic link] (\i)--(\j);}
+  \draw[topic link,dashed] (b)--(d);
+  \draw[topic link,dashed] (c)--(f);
+}{The numbers denote two tables. Distinguish the number of discussion ties from the number of possible pairs at each table.}
+
+\begin{frame}{Discussion ties within and across tables}
+\begin{columns}[c,onlytextwidth]
+\column{.55\textwidth}
+We now have a group label for every student. The roster lists 23 students at four tables. We count a discussion tie if either student nominated the other.
+
+\medskip Of the 59 distinct pairs who talked, 30 shared a table and 29 sat at different tables.
+\column{.415\textwidth}\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+Seating table & Students\\
+\midrule
+\key{1}{Table 1} & 6\\
+\key{2}{Table 2} & 4\\
+\key{3}{Table 3} & 5\\
+\key{4}{Table 4} & 8\\
+\bottomrule
+\end{tabular}
+\end{columns}
+\bigskip
+A fair comparison accounts for the number of possible pairs within and across tables.
+\note{65--67 min. The share of ties that cross tables and the share of cross-table pairs that have a tie use different denominators.}
+\end{frame}
+
+\begin{frame}{Possible pairs within and across tables}
+A student at table 1 has five potential partners at that table and seventeen elsewhere. Count each unordered pair once.
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & Table 1 & Table 2 & Table 3 & Table 4\\
+\midrule
+Students & 6 & 4 & 5 & 8\\
+Possible pairs & $\binom{6}{2}=15$ & $\binom{4}{2}=6$ & $\binom{5}{2}=10$ & $\binom{8}{2}=28$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\[
+ \text{Same table: } 15+6+10+28=59
+ \qquad
+ \text{All pairs: } \binom{23}{2}=253
+\]
+The remaining $253-59=\answer{194}$ possible pairs sit at different tables.
+\note{67--69 min. Multiplying the sizes of each pair of tables gives 24, 30, 48, 20, 32 and 40 possible pairs. These sum to 194.}
+\end{frame}
+
+\begin{frame}{The two counts of 59 have different meanings}
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Pair type & Discussion ties & Possible pairs & Density\\
+\midrule
+Same table & 30 & \textbf{59} & $30/59=50.8\%$\\
+Different tables & 29 & 194 & $29/194=14.9\%$\\
+\midrule
+All pairs & \textbf{59} & 253 & $59/253=23.3\%$\\
+\bottomrule
+\end{tabular}
+\par\bigskip\raggedright
+Of the \textbf{59 discussion ties}, $29/59$ crossed tables. Of the \textbf{194 possible cross-table pairs}, $29/194$ had at least one nomination.
+\note{69--71 min. Interpret frequency as the proportion of distinct pairs with at least one nomination. We have no conversation counts. It is a coincidence that all discussion ties and all possible same-table pairs both total 59. Similarly, 194 cross-table opportunities need not be the same pairs as the 194 null dyads.}
+\end{frame}
+
+\begin{frame}{Discussion ties were 3.4 times as common within tables}
+\begin{center}
+\begin{tikzpicture}[x=9.0cm,y=1cm]
+  \foreach \x/\lab in {0/0,.25/25,.5/50,.75/75,1/100}{
+    \draw[edge!25] (\x,.3)--(\x,2.1);
+    \node[below,text=edge,font=\small] at (\x,.26) {\lab\%};
+  }
+  \foreach \yy/\prop/\name/\col/\lab in {1.65/.50847/Same table/accent/50.8,.78/.14948/Different tables/highlight/14.9}{
+    \node[left] at (0,\yy) {\name};
+    \fill[\col] (0,\yy-.24) rectangle (\prop,\yy+.24);
+    \node[right,font=\bfseries] at (\prop,\yy) {\lab\%};
+  }
+\end{tikzpicture}
+\par\smallskip
+Share of possible student pairs with a discussion tie
+\end{center}
+\[
+ \frac{30/59}{29/194}\approx 3.40
+\]
+This ratio compares the chance of a discussion tie. The survey did not measure how often partners spoke.
+\note{71--73 min. Interpret as a descriptive ratio of observed densities. We counted each pair with at least one nomination once. A seating effect would require additional design or evidence.}
+\end{frame}
+
+\begin{frame}{Three explanations for same-table mixing}
+\textbf{Homophily} is the tendency for people who share a characteristic to be connected more often. Several processes can produce a pattern of similarity.
+\begin{itemize}
+\medskip\item \textbf{Opportunity.} A student can easily ask a neighbour for help.
+\medskip\item \textbf{Selection.} Friends may have chosen seats beside one another.
+\medskip\item \textbf{Shared task.} A table may have received a problem its members had to solve together.
+\end{itemize}
+\medskip Data on prior friendships, seat assignments and group tasks would help distinguish these explanations.
+\note{73--75 min. Treat seating as a context that structures opportunities. A network of prior friendships and information about seat allocation would help. Similar opinions among partners may also emerge through influence over time. One cross-section cannot separate these processes.}
+\end{frame}
+
+\begin{frame}{Counting tie ends by table}
+Every discussion tie has two ends. A same-table tie contributes two ends to one table. A cross-table tie contributes one to each table.
+
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & Table 1 & Table 2 & Table 3 & Table 4\\
+\midrule
+Students & 6 & 4 & 5 & 8\\
+Ties within the table & 6 & 4 & 9 & 11\\
+Ends of cross-table ties & 17 & 14 & 17 & 10\\
+\midrule
+All tie ends & 29 & 22 & 35 & 32\\
+\bottomrule
+\end{tabular}
+\end{center}
+Table 3 contributes $2\times 9+17=35$ of the $2\times59=118$ tie ends, even though it has only five students.
+\note{75--78 min. Point out that the row of tie ends is the sum of degrees at each table. The highest total belongs to table 3. The number of students and the share of all tie ends answer different questions.}
+\end{frame}
+
+\begin{frame}{The chance that two independent tie ends match}
+Imagine drawing two ends independently from the distribution of all tie ends. The chance both come from table 3 is $(35/118)^2$.
+
+\medskip The chance of matching on \emph{any} table is the sum of four chances.
+\[
+ b=\left(\frac{29}{118}\right)^2+
+   \left(\frac{22}{118}\right)^2+
+   \left(\frac{35}{118}\right)^2+
+   \left(\frac{32}{118}\right)^2
+   \approx .257
+\]
+\medskip
+In the data, the share of ties within tables is $p=30/59\approx .508$.
+That is about 25 percentage points above the baseline.
+\note{78--81 min. This is the independent endpoint benchmark for nominal assortativity, based on the observed degree totals. It differs from randomly assigning table labels to students. Multiply the two probabilities for each table, then add mutually exclusive outcomes.}
+\end{frame}
+
+\begin{frame}{Assortativity puts the excess on a common scale}
+\textbf{Nominal assortativity} compares the observed share of matching ties, $p$, with the tie-end baseline, $b$.
+
+\[
+ r=\frac{\text{observed excess}}{\text{gap from baseline to 1}}
+   =\frac{p-b}{1-b}
+   \approx\frac{.508-.257}{1-.257}\approx\answer{.34}.
+\]
+\begin{itemize}
+\item $r=0$ means that the observed share equals the baseline.
+\item $r=1$ means that every tie stays within a table.
+\item $r<0$ means that more ties cross tables than the baseline predicts.
+\end{itemize}
+\note{81--83 min. The exact value is 0.338744. Table labels are categories. Renumbering the tables cannot change the result. The ordinary numeric correlation of labels would depend on arbitrary numbering. The upper endpoint assumes a nondegenerate baseline. See Newman (2003) or R igraph assortativity\_nominal.}
+\end{frame}
+
+\begin{frame}{A seating pattern alone cannot establish preference}
+\textbf{Claim.} \emph{Students preferred their own table because half of all discussions took place there.}
+
+\bigskip
+\begin{itemize}
+\item The survey counted pairs of discussion partners. It did not record the number of conversations.
+\medskip\item A discussion tie appeared in 51\% of same-table pairs and 15\% of cross-table pairs.
+\medskip\item Sitting close together could make discussion easier even if students had no preference for particular partners.
+\end{itemize}
+\note{83--85 min. At least one student nominated the other in 51 percent of same-table pairs and 15 percent of cross-table pairs. The data describe pairs, with no information on conversation frequency. Physical proximity alone might generate the difference.}
+\end{frame}
+
+\begin{frame}{Break}
+\centering
+{\large After the break, we'll look for communities in a karate club.}
+
+\note{85--100 min. Take a 15-minute break. The next example uses the karate club graph without labels.}
+\end{frame}
+
+% Community detection, 100--124 minutes
+\section{Community detection}
+\topicpage{We compare the groups suggested by the network with the two clubs members eventually joined.}{
+  \foreach \i/\x/\y in {a/0/2.35,b/.82/3.48,c/1.86/3.05,d/1.43/1.88,e/.22/1.18,
+                         f/2.54/1.35,g/3.66/2.25,h/4.04/.89,i/3.03/0,j/1.77/.25}{
+    \node[topic node,minimum size=5mm] (\i) at (\x,\y) {};
+  }
+  \foreach \i/\j in {a/b,a/c,a/d,a/e,b/c,b/d,c/d,d/e,d/f,c/g,
+                       f/g,f/h,f/i,f/j,g/h,h/i,i/j}{\draw[topic link] (\i)--(\j);}
+}{The next slide shows the full karate club network before the split, without group labels.}
+
+\begin{frame}{The karate club before the split}
+\begin{columns}[c,onlytextwidth]
+\column{.68\textwidth}\centering
+\karategraph{plain}
+\column{.30\textwidth}
+Each line joins two of the 34 karate club members who interacted outside practice.
+
+\medskip H is the instructor, Mr Hi. A is the president, John A.
+
+\medskip Member 9 had ties to both leaders. Member 10 had ties to John A and member 3.
+\end{columns}
+\note{100--103 min. A line records interaction in at least one setting. All 78 ties have equal weight here. Source: Zachary (1977), course karate data.}
+\end{frame}
+
+\begin{frame}{Three meanings of a group}
+\begin{columns}[c,onlytextwidth]
+\column{.47\textwidth}\centering
+\twotriangles
+\par\medskip
+The C--D tie connects the two triangles.
+\column{.495\textwidth}
+\textbf{Component.} Any two members can reach each other, and the set includes everyone they can reach.
+
+\medskip \textbf{Attribute group.} A recorded characteristic, such as seating table, determines membership.
+
+\medskip \textbf{Community.} A pattern of ties suggests a group with more internal connections than a chosen baseline predicts.
+\end{columns}
+\note{103--106 min. This is a new six-node example. The dashed line is a real tie. The graph has one component and two plausible communities. We would need external information to assign attributes. This definition describes the modularity approach used here.}
+\end{frame}
+
+\begin{frame}{The problem with counting internal ties alone}
+\begin{columns}[c,onlytextwidth]
+\column{.47\textwidth}\centering
+\twotriangles
+\column{.49\textwidth}
+A \textbf{partition} assigns every person to exactly one group.
+
+\medskip Two groups, ABC and DEF, contain six of the seven ties.
+
+\medskip One group, ABCDEF, contains all seven.
+\end{columns}
+\bigskip
+Putting everyone in one group always maximises the number of internal ties.
+\note{106--108 min. One group always attains the largest possible share. To assess the proposed split, we need a benchmark that also changes when group membership changes.}
+\end{frame}
+
+\begin{frame}{Modularity rewards more internal ties than expected}
+For any proposed partition, compute the same two quantities we used for assortativity.
+\begin{align*}
+p&=\text{share of ties inside groups},\\
+b&=\text{chance that two independently drawn tie ends match}.
+\end{align*}
+\[
+ \boxed{Q=p-b}
+ \qquad\qquad
+ r=\frac{p-b}{1-b}
+\]
+For the classroom tables, $Q=30/59-.2567\approx .252$. We can also score other ways of grouping the same students.
+\note{108--111 min. The formula uses ordinary modularity at resolution one in an undirected, unweighted graph. Using table labels gives the numerator of nominal assortativity. We recompute the baseline for each partition. A score alone does not test statistical significance.}
+\end{frame}
+
+\begin{frame}{Modularity for one group and for two groups}
+\begin{columns}[c,onlytextwidth]
+\column{.465\textwidth}\centering
+\twotriangles
+\par\medskip
+Six of the seven ties are internal.
+\column{.51\textwidth}
+There are 14 tie ends in total. In ABC, the degrees sum to $2+2+3=7$. DEF also contributes 7.
+\[
+ p=\frac{6}{7},\qquad
+ b=\left(\frac{7}{14}\right)^2+
+   \left(\frac{7}{14}\right)^2=\frac12
+\]
+\end{columns}
+\medskip
+\[
+ Q_{\text{two groups}}=\frac67-\frac12=\frac5{14}\approx\answer{.357}
+ \qquad
+ Q_{\text{one group}}=1-1=\answer{0}
+\]
+With one group, all ties fall inside the group even under the baseline.
+\note{111--114 min. The bridge contributes one end on each side. Under a one-group assignment, the independent-end baseline is also one.}
+\end{frame}
+
+\begin{frame}{How Louvain searches for a partition}
+\begin{columns}[c,onlytextwidth]
+\column{.45\textwidth}\centering
+\begin{tikzpicture}
+  \foreach \who/\xx/\yy/\col in {A/0/0/1,B/0/2/1,C/1.65/1/1,D/3.95/1/2,E/5.6/0/2,F/5.6/2/2}{
+    \node[actor,fill=group\col,draw=ink] (\who) at (\xx,\yy) {\who};
+  }
+  \foreach \a/\b in {A/B,A/C,B/C,C/D,D/E,E/F,D/F}{\draw[tie] (\a)--(\b);}
+  \node[font=\small] at (2.8,-.85) {Combine each group into one node};
+  \node[actor,fill=group1,minimum size=10mm] (u) at (1.3,-1.95) {ABC};
+  \node[actor,fill=group2,minimum size=10mm] (v) at (4.3,-1.95) {DEF};
+  \draw[tie] (u)--(v);
+  \draw[tie] (u.150) .. controls +(-1.1,.5) and +(-1.1,-.5) .. (u.210);
+  \draw[tie] (v.30) .. controls +(1.1,.5) and +(1.1,-.5) .. (v.330);
+\end{tikzpicture}
+\column{.51\textwidth}
+\begin{enumerate}
+\item Start with one group per person.
+\medskip\item Try moving a person to a neighbouring group. Choose the move with the largest positive gain in $Q$.
+\medskip\item When moves stop helping, combine each group into one node and keep the tie counts.
+\medskip\item Repeat until the score stops improving.
+\end{enumerate}
+\end{columns}
+\note{114--117 min. The loops in the aggregated graph store the three internal ties in each original triangle. The connecting line has weight one. Louvain is a heuristic and different visiting orders can lead to different solutions. Source: Blondel et al. (2008), doi:10.1088/1742-5468/2008/10/P10008.}
+\end{frame}
+
+\begin{frame}{Louvain finds four groups in the karate club}
+\begin{columns}[c,onlytextwidth]
+\column{.68\textwidth}\centering
+\karategraph{detected}
+\column{.30\textwidth}
+\textbf{One Louvain run}\par\medskip
+\begin{tabular}{@{}lr@{}}
+\toprule
+Group & Members\\
+\midrule
+\key{1}{1} & 12\\
+\key{2}{2} & 5\\
+\key{3}{3} & 11\\
+\key{4}{4} & 6\\
+\bottomrule
+\end{tabular}
+\par\medskip $Q=.419$
+\par\medskip Louvain groups 9 with John A and 10 with Mr Hi.
+\end{columns}
+\note{117--119 min. Person 9 groups with the president and 10 with the instructor. R igraph 2.3.4, seed 42, unweighted, resolution one, original roster order.}
+\end{frame}
+
+\begin{frame}{The members eventually joined two clubs}
+\begin{columns}[c,onlytextwidth]
+\column{.68\textwidth}\centering
+\karategraph{observed}
+\column{.30\textwidth}
+\textbf{Club after the split}
+
+\medskip \key{1}{Mr Hi, 17 members}
+
+\smallskip \key{2}{John A, 17 members}
+
+\medskip The instructor and president fell out. Members had to decide which club to join.
+
+\medskip Member 9 joined Mr Hi. Member 10 joined John A.
+\end{columns}
+\note{119--121 min. Compare the same two positions with the preceding slide. Actor 9 ultimately joined Mr Hi, and 10 joined John A. Use actual membership after the split, not the side people initially supported. Source: Zachary (1977), Table 3, and NetworkX karate club membership adjusted to one-based labels.}
+\end{frame}
+
+\begin{frame}{The four communities and the two clubs}
+\begin{columns}[c,onlytextwidth]
+\column{.51\textwidth}\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Club joined}\\
+\cmidrule(lr){2-3}
+Louvain group & Mr Hi & John A\\
+\midrule
+\key{1}{1} & 11 & 1\\
+\key{2}{2} & 5 & 0\\
+\key{3}{3} & 1 & 10\\
+\key{4}{4} & 0 & 6\\
+\midrule
+Total & 17 & 17\\
+\bottomrule
+\end{tabular}
+\column{.455\textwidth}
+Everyone in group 2 joined Mr Hi. Everyone in group 4 joined John A.
+
+\medskip Groups 1 and 3 each split across the two clubs. In each group, one member chose a different club from the rest.
+\end{columns}
+\bigskip
+The communities describe who spent time together. Members 9 and 10 each joined a different club from most of their community.
+\note{121--124 min. Groups 2 and 4 stayed together in the split, while groups 1 and 3 divided. The two-club partition scores 0.358 on the original interaction graph. A higher modularity score measures internal concentration, not success at predicting a later organisational decision.}
+\end{frame}
+
+% Permutation tests, including the guided R practical, 124--180 minutes
+\section{Permutation tests}
+\topicpage{Shuffling the seats gives a baseline for the number of discussion ties within tables.}{
+  \foreach \y/\ca/\cb/\cc/\cd in {2.35/1/1/2/2,0/1/2/1/2}{
+    \foreach \i/\x/\g in {a/0/\ca,b/1.3/\cb,c/2.6/\cc,d/3.9/\cd}{
+      \node[topic node,draw=ink,fill=group\g,minimum size=7.6mm] (\i) at (\x,\y) {\g};
+    }
+    \draw[topic link] (a)--(b)--(c)--(d);
+  }
+  \draw[nomination] (1.3,1.78)--(2.6,.57);
+  \draw[nomination] (2.6,1.78)--(1.3,.57);
+}{The four people keep their positions and ties. Swapping the middle two table labels changes which pairs share a table.}
+
+\begin{frame}{A permutation test for same-table discussions}
+We compare the observed seating with random assignments that keep every discussion tie in place.
+
+\medskip \textbf{Test statistic.} Let $T$ count discussion ties between students at the same table. We observed $T_{\mathrm{obs}}=30$ out of 59 ties.
+
+\medskip \textbf{Null hypothesis.} Given the discussion network, every assignment of students to tables of sizes 6, 4, 5 and 8 is equally likely.
+
+\medskip \textbf{One-sided alternative.} Discussion partners share a table more often than we would expect under this shuffle.
+\note{124--126 min. Large values of $T$ favour the proposed alternative. Include 30 itself. We have seen the pattern already, so this is an exploratory demonstration. For a planned study, justify the statistic and direction before seeing the outcome. Recorded seating labels are external to the community search. Using groups chosen to maximise internal ties in this same graph would require accounting for the search.}
+\end{frame}
+
+\begin{frame}{Each student gets one table label per shuffle}
+\begin{columns}[c,onlytextwidth]
+\column{.45\textwidth}\centering
+\begin{tikzpicture}
+  \node[actor,fill=group1] (s6) at (0,0) {S6};
+  \node[actor,fill=group1] (s1) at (2.25,0) {S1};
+  \node[actor,fill=group2] (s5) at (4.5,0) {S5};
+  \draw[closed] (s6)--(s1);
+  \draw[tie] (s1)--(s5);
+  \foreach \who/\tab in {s6/1,s1/1,s5/2}
+    \node[below=2mm,font=\small] at (\who.south) {Table \tab};
+\end{tikzpicture}
+\par\medskip Both ties involve S1.
+\column{.51\textwidth}
+The same student appears in several rows. If S1 changes tables, every tie involving S1 must use that new label.
+
+\medskip A \textbf{permutation} rearranges the 23 table labels. Each student gets one label and keeps every discussion partner.
+\end{columns}
+\bigskip
+If S1 moves to table 2 while S5 and S6 stay put, S1--S5 replaces S1--S6 in the count.
+\note{126--128 min. S1--S5 now counts and S1--S6 no longer counts. Several rows can change together. Drawing a new table for each row could put the same person at multiple tables. The swap is an illustration. The test shuffles the whole roster, including S15, while preserving all degrees, ties and table sizes.}
+\end{frame}
+
+\begin{frame}{A permutation test with four people}
+Four people sit at two tables of two. The three discussion ties stay fixed. We count a tie when both ends have the same colour.
+\begin{center}
+\begin{tikzpicture}
+  \foreach \yy/\titletext/\colA/\colB/\colC/\colD/\matches in
+    {2.35/Recorded seats/1/1/2/2/2,1.175/Second split/1/2/2/1/1,0/Third split/1/2/1/2/0}{
+    \node[anchor=east] at (-.93,\yy) {\titletext};
+    \foreach \who/\xx/\col in {A/0/\colA,B/2.1/\colB,C/4.2/\colC,D/6.3/\colD}{
+      \node[actor,draw=ink,fill=group\col] (\who) at (\xx,\yy) {\who};
+    }
+    \draw[tie] (A)--(B)--(C)--(D);
+    \node[anchor=west] at (7.0,\yy) {$T=\matches$};
+  }
+\end{tikzpicture}
+\end{center}
+Under random seating, A is equally likely to sit with B, C or D. Each split therefore has probability $1/3$.
+\note{128--131 min. Swapping the table colours gives a second assignment for each split but leaves the count unchanged. Of the six equally likely assignments, two produce the recorded count.}
+\end{frame}
+
+\begin{frame}{The exact one-sided $p$-value}
+Each split is equally likely under a random assignment. Switching the names of the two tables leaves the count unchanged.
+\begin{center}
+\begin{tabular}{@{}llrc@{}}
+\toprule
+Tables & Ties within tables & $T$ & $T\geq 2$\\
+\midrule
+AB and CD & A--B and C--D & 2 & \answer{Yes}\\
+AD and BC & B--C & 1 & No\\
+AC and BD & None & 0 & No\\
+\bottomrule
+\end{tabular}
+\end{center}
+The \textbf{one-sided $p$-value} is the share of assignments under the null that give a count at least as large as the observed count.
+\[
+ p=\frac{1\text{ qualifying split}}{3\text{ possible splits}}=\frac13.
+\]
+\note{131--134 min. We have enumerated the entire null distribution. The observed split is already in it. The largest possible count occurs a third of the time, so even a visually perfect match can be quite common in a small network. With named tables there are six equally likely assignments, two of which qualify.}
+\end{frame}
+
+\section{Permutation tests in R}
+\topicpage{We repeat the seating test using only pairs who nominated each other.}{
+  \foreach \i/\x in {a/0,b/1.85,c/3.7}{
+    \node[topic node,minimum size=8mm] (\i) at (\x,2.4) {};
+    \node[topic node,minimum size=8mm] (new\i) at (\x,0) {};
+  }
+  \draw[mutual,very thick] (a)--(b);
+  \draw[nomination,very thick] (b)--(c);
+  \draw[closed] (newa)--(newb);
+  \draw[edge,thick,-{Stealth[length=2.7mm]}] (1.85,1.82)--(1.85,.58);
+}{Have students open the workbook. The first run accepts at least one nomination. The paired exercise keeps only mutual nominations. Everyone stays on the roster.}
+
+\begin{frame}{Build the classroom network in R}
+Open \texttt{code/SNA\_Practical\_05.Rmd} in RStudio. Work in pairs through sections 1--3. Keep the \texttt{data} folder beside the workbook.
+\begin{enumerate}
+\medskip\item Start with all 23 students. Remove self-nominations and duplicates.
+\medskip\item Count a tie if either student nominated the other. Compare the neighbours of S1 and S6.
+\medskip\item Use \texttt{seat} to classify the 59 pairs in \texttt{ties} as sitting at the same table or at different tables.
+\end{enumerate}
+\medskip S15 has no ties but occupies a seat at table 4. Dropping S15 would change the table sizes and the possible seating arrangements.
+\note{134--145 min. Guide the first three sections. Each pair should have 95 arrows, 59 discussion pairs and 30 same-table ties. The roster includes the isolate S15, who occupies a seat at table 4 and must be eligible to receive any table label under the null. Removing S15 would alter both the group sizes and the set of possible assignments.}
+\end{frame}
+
+\begin{frame}[fragile]{Shuffle once and count the matches}
+In section 4, \texttt{seat} stores one table label per student. The names of the entries are student IDs.
+\begin{verbatim}
+obs <- sum(ties$same_table)
+set.seed(42)
+shuffled <- setNames(sample(seat), names(seat))
+sum(shuffled[ties$from] == shuffled[ties$to])
+\end{verbatim}
+\texttt{sample()} mixes the labels. \texttt{setNames()} attaches the mixed values to the original list of IDs.
+
+\medskip For each tie, \texttt{==} compares the new labels of its two partners. Each match contributes one to the sum.
+
+\medskip In this shuffle, S1 moves to table 3 and S6 stays at table 1. Their tie now crosses tables.
+\note{145--148 min. S1 receives table 3 and S6 keeps table 1. S1--S6 still exists but no longer counts towards $T$. The seed lets everyone reproduce this particular shuffle with the course roster order.}
+\end{frame}
+
+\begin{frame}{One shuffle of the 23 table labels}
+Numbers show tables. \answer{Dark lines} connect students at the same table.
+\begin{center}
+\begin{tabular}{@{}c@{\hspace{7mm}}c@{}}
+\textbf{Recorded seating} & \textbf{First shuffle}\\[2pt]
+\classgraph{\recorded} & \classgraph{\shuffled}\\
+\answer{30} same-table ties & \answer{16} same-table ties
+\end{tabular}
+\end{center}
+\note{148--150 min. Positions identify the same students across the two drawings. Each table still has 6, 4, 5 or 8 students. S15 is the isolate at bottom left. All 59 original ties remain visible even as some switch colour. The first draw gives just one of the values that the null model can produce.}
+\end{frame}
+
+\begin{frame}{The expected count under random seating}
+Of the $\binom{23}{2}=253$ possible pairs of seats, we count those at the same table by adding across the four tables.
+\[
+ \binom{6}{2}+\binom{4}{2}+\binom{5}{2}+\binom{8}{2}
+ =15+6+10+28=59.
+\]
+Under a uniform shuffle, each discussion pair has a $59/253$ chance of sharing a table. Across all 59 discussion ties, the expected count is
+\[
+  \underbrace{59}_{\text{discussion ties}}
+  \ \times\ \underbrace{\frac{59}{253}}_{\text{chance of a match}}
+  \ \approx\ \answer{13.8}.
+\]
+\note{150--152 min. The two 59s represent different quantities. Only the first changes when we require mutual nominations. Expected counts add even when two ties share a student. The label shuffle preserves table sizes, whereas the assortativity baseline used the shares of tie ends at each table. These comparisons answer different questions.}
+\end{frame}
+
+\begin{frame}[fragile]{Generate 9,999 random seating charts}
+With over 300 billion possible seating charts, we draw a random sample.
+\begin{verbatim}
+set.seed(42)
+B <- 9999
+counts <- numeric(B)
+for (i in seq_len(B)) {
+  shuffled <- setNames(sample(seat), names(seat))
+  counts[i] <- sum(shuffled[ties$from] == shuffled[ties$to])
+}
+head(counts)
+\end{verbatim}
+The loop saves one count per shuffle in \texttt{counts}. The first six are
+\[
+ 16,\quad 12,\quad 16,\quad 13,\quad 10,\quad 11.
+\]
+\note{152--155 min. The number of assignments is $23!/(6!4!5!8!)=309{,}206{,}717{,}820$. The vector has one slot per shuffle. Students who are new to loops can start with six runs. Set the seed once before the loop. Resetting it inside the loop would repeat the same draw. Within each draw use each label once. Independent draws may revisit an assignment.}
+\end{frame}
+
+\begin{frame}{The observed count exceeds all 9,999 shuffled counts}
+Each bar shows how often a count occurred across 9,999 shuffles.
+\begin{center}
+% Frequencies of counts in section 4 of SNA_Practical_05.Rmd, set.seed(42).
+\begin{tikzpicture}[x=.427cm,y=.00218cm,font=\small]
+  \foreach \yy/\tick in {0/0,500/500,1000/{1{,}000},1500/{1{,}500}}{
+    \draw[edge!26] (3.5,\yy)--(31.5,\yy);
+    \node[anchor=east] at (3.5,\yy) {\tick};
+  }
+  \foreach \xx/\freq in {
+    5/4,6/22,7/71,8/157,9/340,10/632,11/900,12/1208,13/1456,
+    14/1384,15/1238,16/992,17/654,18/415,19/253,20/134,21/79,
+    22/34,23/15,24/7,25/2,26/1,27/1}{
+    \fill[accent!82] (\xx-.44,0) rectangle (\xx+.44,\freq);
+  }
+  \draw[edge] (3.5,0)--(31.5,0);
+  \foreach \xx in {5,10,15,20,25,30}{
+    \node[anchor=north] at (\xx,0) {\xx};
+  }
+  \node[anchor=north] at (17.5,-185) {Same-table ties per shuffle};
+  \draw[highlight,line width=1.65pt] (30,0)--(30,1510);
+  \node[anchor=east,text=highlight,font=\small\bfseries] at (29.8,1370) {Observed 30};
+  \node[anchor=east] (peak) at (27,650) {Largest shuffle count 27};
+  \draw[edge,-{Stealth[length=2mm]}] (peak.south) to[bend left=22] (27,24);
+\end{tikzpicture}
+\end{center}
+The mean was \textbf{13.75}. The middle 95\% of the shuffled counts ran from \textbf{8 to 20}.
+\note{155--158 min. The bar at 13 represents 1,456 shuffles. The line marks the actual seating arrangement. Zero simulated counts reach the line. The middle range uses the empirical 2.5th and 97.5th percentiles. It describes the simulated null distribution, not a confidence interval for the observed count.}
+\end{frame}
+
+\begin{frame}[fragile]{The observed seating counts towards the $p$-value}
+We sampled $B=9{,}999$ assignments. Let $b$ count those with at least 30 same-table ties.
+\begin{verbatim}
+b <- sum(counts >= obs)
+p <- (b + 1) / (B + 1)
+\end{verbatim}
+The \textbf{Monte Carlo test} includes the recorded seating chart alongside the random draws. It qualifies because its count equals 30.
+\[
+ p_{\mathrm{MC}}=\frac{b+1}{B+1}
+  =\frac{0+1}{9{,}999+1}=\answer{0.0001}.
+\]
+This is the smallest possible $p$-value with 9,999 shuffles. We still do not know the exact fraction across all possible assignments.
+\note{158--161 min. MC stands for Monte Carlo. The observed data and the random shuffles are compared on the same footing under the null. The observed assignment contributes once to both counts. When enumerating every assignment by hand, it was already included. See \href{https://doi.org/10.1007/s11749-017-0571-1}{Hemerik and Goeman (2018)}, section 3.}
+\end{frame}
+
+\begin{frame}{Interpreting the seating test}
+\textbf{What we observed.} Of 59 discussion ties, 30 linked students at the same table. Randomly reassigning table labels gave about 14 on average.
+
+\medskip \textbf{What the test tells us.} A count as high as 30 is unusual under the assumption that all seating assignments of these sizes are equally likely.
+
+\medskip \textbf{What remains open.} Students may have chosen seats beside friends. They may also have spoken because they were sitting together.
+
+\medskip \textbf{Restricted seating.} If each tutorial group has its own set of tables, we shuffle seats only within each group.
+\note{161--164 min. Exchangeability means that the allowed rearrangements are equally plausible under our null. If the design assigns each tutorial group a set of tables, shuffle labels only within each tutorial group to preserve that restriction. Use that comparison if it fits the question. A small $p$-value is neither a probability that the null is true nor evidence that a particular mechanism caused the pattern.}
+\end{frame}
+
+\begin{frame}[fragile]{Repeat the test using only mutual nominations}
+In pairs, use section 5 to keep a tie only if both students named each other.
+\begin{verbatim}
+g_mutual <- as_undirected(g_nominations, mode = "mutual")
+mutual_ties <- as_data_frame(g_mutual, what = "edges")
+\end{verbatim}
+\begin{enumerate}
+\item Keep all 23 students. Count the same-table ties in \texttt{mutual\_ties}.
+\medskip\item Repeat the shuffles with these edges. Use the \emph{new} observed count to calculate the one-sided $p$-value.
+\medskip\item Mark that count on a histogram. In three sentences, describe the pattern, the test result and one limitation.
+\end{enumerate}
+\note{164--175 min. Give pairs time to adapt the loop. One student checks the tie rule and the other checks the shuffle. A common error is to reuse 30 as the threshold. Another is to discard isolates. Reset the seed before the new loop so the comparison uses the same set of table assignments.}
+\end{frame}
+
+\begin{frame}{Same-table ties remain unusually common under both rules}
+We use the same 9,999 seating charts for both versions of the network.
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Nominations required} & At least one & Mutual only\\
+\midrule
+Same-table ties & 30 of 59 & 22 of 36\\
+Share within tables & 50.8\% & 61.1\%\\
+Mean count after shuffling & 13.75 & 8.37\\
+Shuffles at or above the observed count & 0 & 0\\
+One-sided $p_{\mathrm{MC}}$ & .0001 & .0001\\
+\bottomrule
+\end{tabular}
+\end{center}
+The stricter rule keeps 22 of 30 same-table ties but only 14 of 29 cross-table ties. That raises the share of ties within tables.
+\note{175--178 min. Of 30 same-table ties, 22 survived. Of 29 cross-table ties, 14 survived. The stricter rule removes a larger fraction of cross-table ties. Both counts are unusual under the shuffle. The two $p$-values match because both reach the simulation limit. This sensitivity check uses the same data twice and does not test the difference between the two shares.}
+\end{frame}
+
+\begin{frame}{Choosing a statistic for a label permutation test}
+In a network of colleagues, we keep collaboration ties fixed and shuffle department labels while preserving each department's size.
+\begin{columns}[T,onlytextwidth]
+\column{.47\textwidth}
+\medskip\textbf{Within-department ties}
+
+\medskip We count collaborations between colleagues in the same department.
+
+\medskip After a shuffle, the same tie can cross departments, so the count can change.
+\column{.47\textwidth}
+\medskip\textbf{Triangles}
+
+\medskip We count trios in which all three colleagues collaborate with each other.
+
+\medskip Every triangle survives every label shuffle. The count stays fixed.
+\end{columns}
+\bigskip
+\textbf{The statistic must be able to change under the shuffle.} To test the number of triangles, we could randomise the ties while preserving each person's degree.
+\note{178--180 min. The first comparison is informative if department labels are exchangeable under the proposed null. A model that rewires ties while preserving degrees can change the number of triangles in many networks. The next session is for presentations.}
+\end{frame}
+
+\section{Reading and extensions}
+\topicpage{Further reading, community detection methods and optional calculations.}{
+  \foreach \i/\x/\y in {a/0/0,b/0/2.5,c/1.35/1.25,d/2.65/1.25,e/4/0,f/4/2.5}{
+    \node[topic node] (\i) at (\x,\y) {};
+  }
+  \foreach \i/\j in {a/b,b/c,c/a,d/e,e/f,f/d}{\draw[topic link] (\i)--(\j);}
+  \draw[closed] (c)--(d);
+}{The scheduled class ends before this appendix. The following pages cover resolution, Leiden, triangle counts and modularity.}
+
+\begin{frame}{Reading}
+\textbf{Course text}\par
+Borgatti, Everett, Johnson and Agneessens (2022). \emph{Analyzing Social Networks Using R}, selected sections of Chapters 10, 11 and 14.
+
+\medskip\textbf{Empirical studies}\par
+Sampson (1968). \emph{A Novitiate in a Period of Change}.\par
+Kapferer (1972). \emph{Strategy and Transaction in an African Factory}.\par
+\href{https://doi.org/10.1086/jar.33.4.3629752}{Zachary (1977). \emph{An Information Flow Model for Conflict and Fission in Small Groups}.}
+
+\medskip\textbf{Network methods}\par
+\href{https://doi.org/10.1086/421787}{Burt (2004). \emph{Structural Holes and Good Ideas}.}\par
+\href{https://doi.org/10.1088/1742-5468/2008/10/P10008}{Blondel et al. (2008). \emph{Fast unfolding of communities in large networks}.}\par
+\href{https://doi.org/10.1038/s41598-019-41695-z}{Traag, Waltman and van Eck (2019). \emph{From Louvain to Leiden}.}\par
+\href{https://doi.org/10.1007/s11749-017-0571-1}{Hemerik and Goeman (2018). \emph{Exact testing with random permutations}.}
+\note{Outside the timed session. The tailor shop graph is the first Kapferer observation in the group exercise. The karate graph uses the course CSVs from igraphdata. Membership after the split follows Zachary's Table 3, also encoded in \href{https://networkx.org/documentation/stable/_modules/networkx/generators/social.html}{NetworkX}. The classroom graphs use the supplied discussion roster and nominations.}
+\end{frame}
+
+\begin{frame}{Resolution and community size}
+The \textbf{resolution} setting changes how strongly we penalise the internal ties expected from group degree totals.
+\[
+ Q_{\gamma}=p-\gamma b
+\]
+\begin{center}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Resolution $\gamma$ & Groups & Karate club group sizes\\
+\midrule
+$0.5$ & 2 & 17, 17\\
+$1.0$ & 4 & 12, 5, 11, 6\\
+$1.5$ & 5 & 7, 4, 6, 11, 6\\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\gamma=.5$, the group sizes match the two clubs. The algorithm places 9 with John A and 10 with Mr Hi. Both joined the other club.
+\note{Optional. Reset seed 42 before every unweighted fit. At resolution 0.5 both groups contain 17 members, yet 9 and 10 fall on the opposite sides from their eventual choices. Larger values typically favour smaller groups. Choose a scale for a substantive reason. The objectives differ across settings.}
+\end{frame}
+
+\begin{frame}[fragile]{Leiden refines communities before merging them}
+A Louvain move can take a person out of a group even when that person was the only link between its two halves.
+
+\medskip \textbf{Leiden} adds a refinement step. It checks how subgroups fit together before combining them into larger units. This keeps the resulting communities connected.
+
+\medskip Compare both methods on the karate club graph, giving each tie equal weight.
+\begin{verbatim}
+cluster_louvain(club, weights = NA)
+cluster_leiden(club, weights = NA,
+               objective_function = "modularity")
+\end{verbatim}
+\note{Optional. The default Leiden objective in igraph is CPM. Hold the objective and resolution fixed to compare algorithms. Connectivity is a structural property, and says little by itself about whether people identify as a group. Source: Traag, Waltman and van Eck (2019), doi:10.1038/s41598-019-41695-z.}
+\end{frame}
+
+\begin{frame}{Counting triangles with the adjacency matrix}
+For a simple undirected graph with adjacency matrix $A$, $(A^2)_{ij}$ counts shared neighbours. A three-step walk back to its starting point traces a triangle.
+\par\medskip
+\begin{columns}[c,onlytextwidth]
+\column{.45\textwidth}\centering
+\sixpeople{\draw[closed] (A)--(B);}
+\column{.53\textwidth}
+Starting at C gives two routes.
+\[
+  \mathrm{C}\to\mathrm{A}\to\mathrm{B}\to\mathrm{C}
+\]
+\[
+  \mathrm{C}\to\mathrm{B}\to\mathrm{A}\to\mathrm{C}
+\]
+Thus $(A^3)_{CC}=2$ and $t_C=2/2=1$.
+\end{columns}
+\bigskip
+Each triangle has three starting points and two directions. Add the diagonal of $A^3$ and divide by six to count triangles once.
+\note{Optional. In R use A taken from as\_adjacency\_matrix with sparse = FALSE, then sum(diag(A \%*\% A \%*\% A))/6. This identity requires no loops, no parallel edges and a binary symmetric adjacency matrix.}
+\end{frame}
+
+\begin{frame}{Modularity for a partition with many groups}
+For each group $g$, let $m_g$ count its internal ties and $K_g$ be the sum of its members' degrees. The graph has $m$ ties in total.
+\[
+ Q=\sum_g\left[\frac{m_g}{m}-\left(\frac{K_g}{2m}\right)^2\right].
+\]
+The two triangles joined by one bridge have $m=7$. Each group has $m_g=3$ internal ties and $K_g=7$ tie ends.
+\[
+ Q=\left[\frac37-\left(\frac7{14}\right)^2\right]
+    +\left[\frac37-\left(\frac7{14}\right)^2\right]
+ =\frac{5}{14}.
+\]
+\note{Optional. Sum the first terms to recover p, and the squared fractions to recover b. Only internal edges count in the first term. Every tie end contributes to a degree sum. See Newman, Mixing patterns in networks (2003), doi:10.1103/PhysRevE.67.026126, and the R igraph modularity documentation.}
+\end{frame}
+
+\end{document}

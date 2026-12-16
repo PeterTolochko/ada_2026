@@ -1,0 +1,587 @@
+---
+title: "Social Network Analysis — Session 5 Practical Workbook"
+subtitle: "Network structure: reciprocity, cohesion, homophily, permutation tests and communities"
+author: "Petro Tolochko"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    number_sections: true
+    code_folding: show
+    theme: readable
+    self_contained: true
+    mathjax: null
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(fig.width = 8, fig.height = 4.5,
+                      fig.align = "center", collapse = TRUE, comment = "#>")
+```
+
+**Are there more discussions within seating tables than we would expect by chance?** We will compare our classroom with thousands of shuffled seating charts. First we need to decide what counts as a discussion tie. Is it enough for one student to name the other, or should both students name each other?
+
+**Core practical.** Work in pairs. Run sections 1–4 in order and take turns explaining what each result counts. In section 5, use the same test with a stricter definition of a discussion. Prepare a histogram and three sentences. Section 6 contains optional exercises.
+
+# Who named whom?
+
+Open this workbook in RStudio with the `data` folder next to it. If you run the code in the console, choose **Session → Set Working Directory → To Source File Location**.
+
+```{r import, message=FALSE}
+library(igraph)
+
+students <- read.csv("data/discussion_network_nodes.csv", colClasses = "character")
+nominations <- read.csv("data/discussion_network_edges.csv", colClasses = "character")
+names(students)[1] <- "name"
+head(students)
+head(nominations)
+```
+
+The roster gives each student's ID and seating table. Students answered the question “Who have you discussed a course exercise with during this class?” **One nomination** means one student names another as a discussion partner. The arrow S1 → S6 means S1 named S6.
+
+Keep the full roster. Use `simplify()` to remove self-nominations and count repeated nominations of the same partner by the same student only once. If two students name each other, both arrows survive.
+
+```{r make-graph}
+g_raw <- graph_from_data_frame(nominations, directed = TRUE, vertices = students)
+g_nominations <- simplify(g_raw)
+
+c(students = vcount(g_nominations), nomination_rows = ecount(g_raw),
+  distinct_nominations = ecount(g_nominations))
+
+three_students <- induced_subgraph(g_nominations, c("S1", "S5", "S6"))
+as_data_frame(three_students, what = "edges")
+```
+
+## Count pairs before combining arrows
+
+A **dyad** is a pair of students. Read the rows above and find these three patterns.
+
+| Pair | Recorded arrows | Dyad type |
+|:-----|:----------------|:----------|
+| S1 and S6 | S1 → S6 and S6 → S1 | Mutual |
+| S1 and S5 | S1 → S5 only | Asymmetric |
+| S5 and S6 | Neither named the other | Null |
+
+In this trio, two of the three nominations have a return nomination. Of the two pairs with at least one nomination, only one has mutual nominations. Why do the two answers differ?
+
+How many dyads of each kind are there among all 23 students? `dyad_census()` counts every pair once, including pairs with no nominations.
+
+```{r dyads}
+dyads <- dyad_census(g_nominations)
+c(null = dyads$null, asymmetric = dyads$asym, mutual = dyads$mut)
+choose(vcount(g_nominations), 2)
+```
+
+The 194 null, 23 asymmetric and 36 mutual dyads add up to 253 possible pairs. In this survey, **mutual nominations** mean both students named each other as discussion partners. In the monastery survey, each arrow names someone the respondent likes. There, a mutual dyad means two people expressed liking for each other. The meaning of reciprocity comes from the survey question.
+
+## Two ways to measure reciprocity
+
+**Choose one nomination.** Did the other student return it? Each pair with mutual nominations contributes two arrows. There are 2 × 36 = 72 reciprocated nominations among 72 + 23 = 95 nominations.
+
+**Choose one pair with at least one nomination.** Did both students name each other? Count each pair once. Of the 36 + 23 = 59 pairs, 36 have mutual nominations.
+
+```{r reciprocity}
+mutual_pairs <- dyads$mut
+one_way_pairs <- dyads$asym
+c(by_nomination = 2 * mutual_pairs / (2 * mutual_pairs + one_way_pairs),
+  by_pair = mutual_pairs / (mutual_pairs + one_way_pairs))
+c(by_nomination = reciprocity(g_nominations, mode = "default"),
+  by_pair = reciprocity(g_nominations, mode = "ratio"))
+```
+
+About **76% of nominations** are reciprocated. Among pairs with at least one nomination, **61% have mutual nominations**. Which percentage would you use to answer “If I pick a discussion tie, how often did both students name each other?”
+
+## From nominations to discussion ties
+
+We now count one discussion tie per pair with **at least one nomination**. Collapsing the arrows puts a single line between S1 and S6 and a single line between S1 and S5. Those lines look identical, so we need to keep `g_nominations` to identify mutual nominations later.
+
+```{r discussion-pairs}
+g_class <- as_undirected(g_nominations, mode = "collapse")
+ecount(g_class)
+components(g_class)$csize
+V(g_class)$name[degree(g_class) == 0]
+```
+
+One component contains 22 students, spanning all four tables. S15 has no recorded partner. We keep S15 on the roster because their seat counts towards the size of their table.
+
+# Do my partners talk to each other?
+
+## Two students with seven partners
+
+S1 and S6 each have seven partners. How many pairs can seven people form? Predict which student's partners have more ties among themselves.
+
+```{r partner-graphs}
+s1_partners <- induced_subgraph(g_class, neighbors(g_class, "S1"))
+s6_partners <- induced_subgraph(g_class, neighbors(g_class, "S6"))
+
+choose(7, 2)
+c(S1 = ecount(s1_partners), S6 = ecount(s6_partners))
+```
+
+In each plot the student we started with is outside the picture. Each line connects two of that student's partners. With the student added back, each line would complete one triangle.
+
+```{r partner-plot, fig.width=9, fig.height=4.2, fig.alt="Among the seven partners of S1 there are four ties. Among the seven partners of S6 there are thirteen."}
+par(mfrow = c(1, 2), mar = c(1, 1, 2, 1))
+plot(s1_partners, layout = layout_in_circle(s1_partners), main = "Partners of S1",
+     vertex.color = "#C7E4EF", vertex.size = 23, vertex.label.color = "black")
+plot(s6_partners, layout = layout_in_circle(s6_partners), main = "Partners of S6",
+     vertex.color = "#C7E4EF", vertex.size = 23, vertex.label.color = "black")
+par(mfrow = c(1, 1))
+```
+
+The **local clustering coefficient** is the fraction of possible pairs of partners that are tied. For S1 it is 4/21, or 19%. For S6 it is 13/21, or 62%. We can get the same numbers with `edge_density()` on the two small graphs or `transitivity()` on the full graph.
+
+```{r local-clustering}
+c(S1 = edge_density(s1_partners), S6 = edge_density(s6_partners))
+
+local <- transitivity(g_class, type = "local")
+positions <- data.frame(student = V(g_class)$name, partners = degree(g_class),
+                        clustering = round(local, 3))
+positions[positions$student %in% c("S1", "S6", "S11", "S15", "S20"), ]
+```
+
+**Read the last column.** S11 has two partners and they have no tie, so the score is zero. S15 and S20 have fewer than two partners. Their denominator is zero, so R prints `NaN` for an undefined score. What would happen to the class average if we assigned those students a zero?
+
+## How clustered is the whole class?
+
+Should each student have the same weight, or each pair of partners around a student? A student with seven partners contributes 21 pairs. A student with two partners contributes just one.
+
+```{r global-clustering}
+c(mean_local = mean(local, na.rm = TRUE),
+  global = transitivity(g_class, type = "global"))
+
+closed <- sum(count_triangles(g_class))
+possible <- sum(choose(degree(g_class), 2))
+c(closed = closed, possible = possible, global = closed / possible)
+```
+
+The mean local score gives equal weight to each of the 21 students with a defined score. **Global transitivity** gives equal weight to each pair of partners around a centre. Of 309 such pairs, 111 are tied. Each triangle has three possible centres, so those 111 closed pairs come from 37 distinct triangles.
+
+# Do discussions cross tables?
+
+## Count the pairs that could have talked
+
+`as_data_frame()` gives us one row per discussion tie. We attach a seating table to each endpoint by looking up its student ID in a named vector.
+
+```{r classify-pairs}
+seat <- setNames(V(g_class)$table, V(g_class)$name)
+ties <- as_data_frame(g_class, what = "edges")
+ties$same_table <- seat[ties$from] == seat[ties$to]
+head(ties)
+table(ties$same_table)
+```
+
+There are 30 same-table ties and 29 cross-table ties. **Pause here.** If the two kinds of pairs were equally likely to talk, would you expect similar counts? Check how many pairs of each kind are possible.
+
+```{r pair-denominators}
+table_sizes <- table(seat)
+table_sizes
+choose(table_sizes, 2)
+
+within_possible <- sum(choose(table_sizes, 2))
+across_possible <- choose(vcount(g_class), 2) - within_possible
+opportunities <- c(within_possible, across_possible)
+
+observed <- c(sum(ties$same_table), sum(!ties$same_table))
+density <- observed / opportunities
+data.frame(pair = c("Same table", "Different tables"),
+           observed, possible = opportunities, density = round(density, 3))
+density[1] / density[2]
+```
+
+Each of the six students at table 1 has five potential partners there. Dividing 6 × 5 by two gives 15 distinct pairs. Repeating this for all four tables gives 59 possible same-table pairs. The other 194 pairs cross tables.
+
+We observe at least one nomination for **51% of same-table pairs** and **15% of cross-table pairs**. The first proportion is about 3.4 times the second. Here 59 and 194 count possible pairs by *seating*. In the dyad census the same numbers counted pairs with and without *nominations*. The match is a coincidence.
+
+## What does assortativity add?
+
+Table numbers are category labels. A student at table 4 is no more similar to someone at table 3 than to someone at table 1 on the basis of those numbers alone. Use `assortativity_nominal()` for categories. It needs integer codes, which we can make with `factor()` and `as.integer()`.
+
+```{r table-mixing}
+table_id <- as.integer(factor(V(g_class)$table))
+assortativity_nominal(g_class, types = table_id, directed = FALSE)
+```
+
+The score compares the observed share of same-table ties with the share expected from randomly pairing tie ends, taking account of how many ends each table contributes. A score of zero matches that baseline. A positive score means more same-table mixing than the baseline, and 1 means every tie stays within a table.
+
+The score here is about 0.34. **Homophily** describes a tendency for similar people to be linked. Before attributing the pattern to a preference for similar partners, consider two possibilities. Sitting together may make conversation easier. Friends may also have chosen seats together. What would we need to observe to distinguish those explanations?
+
+# Are 30 same-table ties unusual?
+
+## Decide what to count
+
+**Question.** If the same students had exactly the same discussion partners, how often would a random seating chart put at least 30 of those pairs at the same table?
+
+Our **test statistic** is the number of discussion ties joining students at the same table. A comparison like `seat[ties$from] == seat[ties$to]` gives one `TRUE` or `FALSE` per tie. R counts each `TRUE` as one when we sum the results.
+
+```{r observed-count}
+obs <- sum(ties$same_table)
+c(within = obs, total = nrow(ties), share = obs / nrow(ties))
+```
+
+We observed **30 of 59 ties** within tables. We are asking about an *excess*, so we count results equal to 30 or higher. This is a **one-sided** comparison. With 59 ties in every shuffle, using the share of ties gives the same test.
+
+## What should change by chance?
+
+Our **null model** gives every assignment of the 23 students to tables of sizes 6, 4, 5 and 8 the same chance. Imagine handing out a shuffled stack of 23 table cards, one to each student. A **permutation test** compares the observed count with counts from repeated rearrangements of those cards.
+
+- Keep every student, discussion tie and degree fixed. All existing triangles and components stay in place.
+- Reassign the table labels. Each table still has the same number of students.
+- Count how many of the existing ties now have matching table labels.
+
+Why assign labels to students? S1 appears in seven ties. Drawing fresh table labels for every row of the edge list could put S1 at seven different tables. Those comparisons depend on one another because they share a student. We need one new seat for S1 across **all** seven ties.
+
+## Try one shuffle
+
+`sample(seat)` draws the table cards without replacement. R carries the original IDs along with the cards, so looking up an ID would still give its old table. `setNames(..., names(seat))` puts the IDs back in their original order, so each student gets the card now in their position.
+
+```{r one-shuffle}
+set.seed(42)
+shuffled <- setNames(sample(seat), names(seat))
+
+ids <- c("S1", "S6", "S21")
+data.frame(student = ids, original = seat[ids], shuffled = shuffled[ids])
+table(shuffled)
+sum(shuffled[ties$from] == shuffled[ties$to])
+```
+
+S1, S6 and S21 all started at table 1. S1 and S21 drew table 3, while S6 stayed at table 1. Which of the three ties between these students still counts as a same-table tie? Across the whole network, this shuffle gives **16**.
+
+## Where should the shuffled counts be centred?
+
+A random pair of students occupies one of the 253 possible pairs of seats. Of those 253 seat pairs, 59 are at the same table. Each tie therefore has a 59/253 chance of being within a table under the null model.
+
+```{r expected-count}
+same_chance <- within_possible / choose(vcount(g_class), 2)
+expected <- nrow(ties) * same_chance
+c(chance = same_chance, expected_count = expected)
+```
+
+We expect about **13.8 same-table ties** on average. To see how much the count varies from one seating chart to another, repeat the shuffle.
+
+## Repeat the shuffle and plot the results
+
+`B` is the number of shuffled seating charts. `numeric(B)` makes space for one count per chart. Each pass through the loop fills the next position in `counts`. We reset the seed once before starting so the first shuffle is the example above. Resetting it **inside** the loop would repeat that same chart 9,999 times.
+
+```{r shuffle-loop}
+set.seed(42)
+B <- 9999
+counts <- numeric(B)
+
+for (i in seq_len(B)) {
+  shuffled <- setNames(sample(seat), names(seat))
+  counts[i] <- sum(shuffled[ties$from] == shuffled[ties$to])
+}
+
+head(counts)
+mean(counts)
+range(counts)
+```
+
+The histogram shows the **null distribution** we simulated. Each bar counts how many shuffled charts gave a particular number of same-table ties. We centre the bars on whole numbers and extend the axis far enough to include the observed value.
+
+```{r permutation-histogram, fig.width=8.5, fig.height=4.5, fig.alt="Shuffled counts centre around 14 same-table ties. The largest of 9,999 simulated counts is 27. The observed count of 30 is marked to the right of every bar."}
+breaks <- seq(-0.5, max(counts, obs) + 0.5, by = 1)
+hist(counts, breaks = breaks, col = "#80BDD0", border = "white",
+     main = "Same-table ties in shuffled seating charts",
+     xlab = "Number of same-table ties", ylab = "Number of shuffles")
+abline(v = obs, col = "#AF391F", lwd = 3)
+legend("topright", legend = paste("Observed =", obs), inset = 0.06,
+       col = "#AF391F", lwd = 3, bty = "n")
+```
+
+The shuffled counts range from 5 to 27 and average 13.75. Locate the observed value on the histogram. How many shuffles reached it or went further to the right?
+
+## Calculate and interpret the p-value
+
+The **one-sided p-value** measures how often the null model would produce 30 or more same-table ties. We estimate it by counting how many simulated charts meet that threshold. The comparison `counts >= obs` includes ties at 30.
+
+```{r permutation-p}
+b <- sum(counts >= obs)
+p <- (b + 1) / (B + 1)
+c(shuffles = B, at_least_observed = b, p_value = p)
+```
+
+None of the 9,999 shuffles reached 30. The **Monte Carlo correction** includes the observed seating chart in the comparison. It adds one chart to the denominator and one hit to the numerator because the observed chart meets its own threshold. This gives (0 + 1)/(9,999 + 1) = **0.0001**.
+
+That is the smallest p-value this simulation can give. A different set of shuffles could give a different result. Zero hits cannot tell us exactly how rare the event is. More shuffles would give finer precision.
+
+**What can we conclude?** The observed concentration of ties within tables is unusually high under this random seating model. The comparison assumes the table labels could be exchanged freely among students. If students were assigned to particular tables by project team, a shuffle that ignores those restrictions would compare our class with implausible seating charts.
+
+We saw the counts before choosing to look for an excess, so this is an exploratory comparison. Friends could have sat together, or sitting together could have encouraged discussion. The test cannot distinguish these explanations.
+
+# Paired investigation with mutual nominations
+
+**Does the conclusion depend on counting one-way nominations?** Now keep a discussion tie only for pairs with mutual nominations. Keep all 23 students, including anyone who loses their last tie.
+
+```{r mutual}
+g_mutual <- as_undirected(g_nominations, mode = "mutual")
+mutual_ties <- as_data_frame(g_mutual, what = "edges")
+mutual_ties$same_table <- seat[mutual_ties$from] == seat[mutual_ties$to]
+obs_mutual <- sum(mutual_ties$same_table)
+
+data.frame(rule = c("At least one nomination", "Mutual nominations"),
+           within = c(observed[1], obs_mutual),
+           total = c(nrow(ties), nrow(mutual_ties)),
+           share = c(obs / nrow(ties), obs_mutual / nrow(mutual_ties)))
+```
+
+You now have 22 same-table ties out of 36. How can the within-table count fall while the within-table share rises?
+
+1. One partner should adapt the loop from section 4. Use the same seed, number of shuffles and table sizes. Store the new counts in `counts_mutual` and look up both endpoints in `mutual_ties`. What should the expected count be for 36 ties?
+2. The other partner should adapt the histogram and the p-value calculation. Use `obs_mutual` as the threshold. Include ties at the threshold and apply the same correction.
+3. Check one another’s work. Did the seating rule change, the graph change, or both? How many within-table and cross-table ties disappeared? What can differing recall do to the result?
+
+**Present one histogram and three sentences.** Compare the shares of same-table ties under the two nomination rules. For mutual nominations, give the observed count, the simulated mean and the one-sided p-value. Give one reason why the pattern could arise without a preference for similar partners.
+
+# Further exploration
+
+These exercises are optional. Start with the classroom community exercise before comparing algorithms. The two karate club exercises go together.
+
+## Can communities recover the seating chart?
+
+Louvain searches for a grouping with high **modularity**. A grouping earns a higher score when more ties fall inside groups than we would expect from the members' degrees. In this analysis each pair counts once. Louvain uses the ties and ignores the seating attribute.
+
+```{r louvain}
+set.seed(42)
+fit <- cluster_louvain(g_class)
+group <- membership(fit)
+sizes(fit)
+table(community = group, seating_table = seat)
+
+c(seating = modularity(g_class, table_id),
+  louvain = modularity(g_class, group))
+```
+
+Read **across a row** to see where one detected community sat. Read **down a column** to see how one seating table was divided. The community numbers are arbitrary. A match between the numbers on the two axes carries no meaning.
+
+Find the row containing S15 with `group["S15"]`. What can an isolate tell us about their table? A higher modularity score by itself cannot tell us how well the groups match the seating chart.
+
+### Draw the same graph twice
+
+Change only the colours so that you can follow a student across the two plots. The seed below fixes the drawing.
+
+```{r compare-plots, fig.width=11, fig.height=5.8, fig.alt="Two views of the same classroom network. Colours show seating tables on the left and Louvain communities on the right. The isolated student is S15."}
+set.seed(58)
+xy <- layout_with_fr(g_class)
+table_colours <- c("1" = "#91C5DE", "2" = "#F4AE75",
+                   "3" = "#9DCFA8", "4" = "#C2A9D8")
+group_colours <- hcl.colors(length(sizes(fit)), "Set 2")
+
+par(mfrow = c(1, 2), mar = c(2, 0, 2, 0))
+plot(g_class, layout = xy, main = "Seating tables",
+     vertex.color = table_colours[seat], vertex.size = 19,
+     vertex.label.color = "black", vertex.label.cex = 0.9,
+     edge.color = "grey65")
+legend("bottom", legend = paste("Table", names(table_colours)),
+       pch = 21, pt.bg = table_colours, pt.cex = 1.5,
+       horiz = TRUE, bty = "n", xpd = NA, inset = -0.07)
+
+plot(g_class, layout = xy, main = "Louvain communities",
+     vertex.color = group_colours[group], vertex.size = 19,
+     vertex.label.color = "black", vertex.label.cex = 0.9,
+     edge.color = "grey65")
+legend("bottom", legend = paste("C", seq_along(group_colours)),
+       pch = 21, pt.bg = group_colours, pt.cex = 1.5,
+       horiz = TRUE, bty = "n", xpd = NA, inset = -0.07)
+par(mfrow = c(1, 1))
+```
+
+**Follow S6.** Look for a student from another table who shares a community with S6. Use the actual partners to explain why this might happen.
+
+```{r s6-partners}
+partners <- as_ids(neighbors(g_class, "S6"))
+people <- c("S6", partners)
+data.frame(student = people, seating_table = seat[people],
+           community = group[people])
+```
+
+S6 sat at table 1 and had discussion ties with all five students at table 3. In the example run, Louvain grouped S6 with those five students. Can you find two students who sat together but landed in different communities?
+
+### What changes with mutual nominations?
+
+Repeat Louvain on the network of mutual nominations from section 5. Count how many groups contain just one student under each rule.
+
+```{r mutual-groups}
+set.seed(42)
+mutual_fit <- cluster_louvain(g_mutual)
+mutual_group <- membership(mutual_fit)
+
+components(g_mutual)$csize
+V(g_mutual)$name[degree(g_mutual) == 0]
+sizes(mutual_fit)
+table(community = mutual_group, seating_table = seat)
+assortativity_nominal(g_mutual, types = table_id, directed = FALSE)
+```
+
+How much of the change in group count comes from isolates? Compare which students stay together across the two runs. Their numerical group labels may change.
+
+## Do repeated searches agree?
+
+Louvain can consider the students in a different order each time. Set the seed once before the loop so that each run can use the next random order. The loop stores both the number of groups and whether S6 and S3 were placed together. The network stays fixed throughout.
+
+```{r repeat-louvain}
+set.seed(42)
+n_groups <- numeric(50)
+together <- logical(50)
+
+for (i in 1:50) {
+  result <- cluster_louvain(g_class)
+  ids <- membership(result)
+  n_groups[i] <- length(sizes(result))
+  together[i] <- ids["S6"] == ids["S3"]
+}
+
+table(n_groups)
+sum(together)
+```
+
+In these 50 searches, `r sum(n_groups == 4)` produced four groups and `r sum(n_groups == 5)` produced five, counting the isolate. S6 and S3 were together in `r sum(together)` searches. Your results may vary with the version of igraph. Try another pair of students. Does the group count alone tell you whether your pair stayed together?
+
+## Compare Louvain and Leiden
+
+Leiden adds a step that refines candidate communities before combining them into larger units. Ask both algorithms to optimise modularity on the same network. The table shows how their memberships overlap, even when the group numbers differ.
+
+```{r leiden}
+set.seed(42)
+leiden_fit <- cluster_leiden(g_class, objective_function = "modularity")
+leiden_group <- membership(leiden_fit)
+
+table(louvain = group, leiden = leiden_group)
+c(louvain = modularity(g_class, group),
+  leiden = modularity(g_class, leiden_group))
+```
+
+If both methods agree here, repeat the comparison on `g_mutual`. Change the graph in the Leiden call and in both modularity calculations, then compare with `mutual_group`. Which students account for the differences?
+
+## Can three nominations form a cycle?
+
+In the monastery network, a directed tie goes from a novice to someone he named among those he liked most. We will compare two **triads**, sets of three people together with all the arrows between them.
+
+```{r monastery-triads}
+novices <- read.csv("data/group_networks/monastery/nodes.csv")
+monastery_nominations <- read.csv("data/group_networks/monastery/edges.csv")
+monastery <- graph_from_data_frame(monastery_nominations, directed = TRUE,
+                                    vertices = novices)
+
+first <- induced_subgraph(monastery, c("Albert", "Boniface", "Gregory"))
+second <- induced_subgraph(monastery, c("Peter", "Louis", "Victor"))
+as_data_frame(first, what = "edges")
+as_data_frame(second, what = "edges")
+```
+
+In each plot, follow two consecutive arrows. Does the third arrow lead from the starting person to the endpoint, or does it bring you back to the start?
+
+```{r triad-plots, fig.width=9, fig.height=4.2, fig.alt="Albert names both Boniface and Gregory, and Boniface names Gregory. In the other trio Peter names Louis, Louis names Victor and Victor names Peter."}
+par(mfrow = c(1, 2), mar = c(1, 1, 2, 1))
+plot(first, layout = layout_in_circle(first), main = "First trio",
+     vertex.color = "#C7E4EF", vertex.size = 55, vertex.label.cex = 0.9,
+     vertex.label.color = "black", edge.color = "grey35",
+     edge.arrow.size = 0.6, margin = 0.15)
+plot(second, layout = layout_in_circle(second), main = "Second trio",
+     vertex.color = "#C7E4EF", vertex.size = 55, vertex.label.cex = 0.9,
+     vertex.label.color = "black", edge.color = "grey35",
+     edge.arrow.size = 0.6, margin = 0.15)
+par(mfrow = c(1, 1))
+```
+
+- **030T, transitive.** Albert names Boniface, Boniface names Gregory, and Albert also names Gregory.
+- **030C, cyclic.** Peter names Louis, Louis names Victor, and Victor names Peter.
+
+The digits count mutual, asymmetric and null pairs, in that order. Both trios have zero mutual pairs, three asymmetric pairs and zero null pairs. The letter tells us how the arrows are arranged.
+
+`triad_census()` counts each trio once using **all** its arrows. It returns 16 counts in a fixed order. We give those counts names so we can select the patterns we want.
+
+```{r triad-census}
+patterns <- c("003", "012", "102", "021D", "021U", "021C", "111D", "111U",
+              "030T", "030C", "201", "120D", "120U", "120C", "210", "300")
+monastery_counts <- setNames(triad_census(monastery), patterns)
+class_counts <- setNames(triad_census(g_nominations), patterns)
+
+focus <- c("030T", "030C", "300")
+rbind(monastery = monastery_counts[focus], classroom = class_counts[focus])
+c(counted = sum(class_counts), possible = choose(vcount(g_nominations), 3))
+```
+
+The monastery has three 030T trios and one 030C. The classroom has zero of each among its 1,771 trios. Yet the undirected class graph has 37 triangles. How can both findings be true?
+
+```{r inspect-trio}
+trio <- induced_subgraph(g_nominations, c("S1", "S6", "S21"))
+as_data_frame(trio, what = "edges")
+```
+
+All three pairs named each other, making this one of the 16 **300** trios. You can trace a cycle through these students, but the three reverse arrows put the trio in a different category from 030C. Which parts of this comparison disappear when you remove the arrows?
+
+## Do five contacts mean five independent routes?
+
+An undirected tie in the tailor shop records two workers who regularly socialised. Nkumbula and Kalundwe each have five contacts. Among Nkumbula's contacts, all ten possible pairs are tied. Among Kalundwe's, just one pair is tied. Who might have more opportunities to connect people who rarely interact directly?
+
+**Burt's constraint** increases when a person's ties concentrate on a few contacts or when many indirect routes through their contacts lead back to the same people. Calculate it on the **full shop network** because the other ties of each contact affect the score.
+
+```{r tailor-constraint}
+workers <- read.csv("data/group_networks/tailors/nodes.csv")
+socialising <- read.csv("data/group_networks/tailors/edges.csv")
+shop <- graph_from_data_frame(socialising, directed = FALSE, vertices = workers)
+
+two_workers <- c("Nkumbula", "Kalundwe")
+data.frame(worker = two_workers,
+           partners = degree(shop, v = two_workers),
+           clustering = transitivity(shop, type = "local", vids = two_workers),
+           constraint = round(constraint(shop, two_workers), 3),
+           row.names = NULL)
+```
+
+Nkumbula's constraint is 0.335 and Kalundwe's is 0.222. Kalundwe's contacts overlap less, which may leave more room to connect otherwise separate circles.
+
+**Test one specific connection.** Find Kalamba's partners. Predict what happens to Kalamba if we remove Kalundwe. Remove each worker from a fresh copy of the full network and compare component sizes.
+
+```{r tailor-removal}
+as_ids(neighbors(shop, "Kalamba"))
+components(delete_vertices(shop, "Kalundwe"))$csize
+components(delete_vertices(shop, "Nkumbula"))$csize
+```
+
+Kalundwe is Kalamba's only recorded partner. Removing Kalundwe leaves Kalamba isolated and 37 workers connected. Removing Nkumbula leaves all 38 remaining workers connected. Constraint describes overlapping contacts, while removal tests whether paths survive. What evidence would you need to show that Kalundwe actually passed information between workers?
+
+## Did the karate club divide along community boundaries?
+
+The karate club eventually split in two. A tie records interaction between members, and `activities` counts the settings they shared. Give each pair equal weight. Before looking at the split, find the groups of the two leaders, Mr Hi and John A.
+
+```{r karate}
+members <- read.csv("data/group_networks/karate/nodes.csv")
+contacts <- read.csv("data/group_networks/karate/edges.csv")
+club <- graph_from_data_frame(contacts, directed = FALSE, vertices = members)
+
+set.seed(42)
+club_fit <- cluster_louvain(club, weights = NA)
+club_group <- membership(club_fit)
+sizes(club_fit)
+club_group[c("Mr Hi", "John A")]
+```
+
+The node file has member labels but omits the outcome. Below, `H` denotes Mr Hi and `A` denotes John A. We add the recorded membership of the two clubs **after** the split, using each person's label. Actor 9 ultimately joined Mr Hi's club.
+
+```{r karate-outcome}
+hi_club <- c("H", 2:9, 11:14, 17, 18, 20, 22)
+joined <- ifelse(V(club)$label %in% hi_club, "Mr Hi", "John A")
+table(community = club_group, joined)
+```
+
+Which detected groups went entirely to one club? Which contained members who later separated? Explain why a pattern of interaction might reveal smaller circles of friends even when the dispute ended with only two clubs.
+
+## What if we look for larger groups?
+
+The `resolution` setting controls the scale of the search. The default is 1. A lower value tends to produce fewer, larger groups. Keep the network and seed fixed and try 0.5. Before looking at the memberships, check the sizes. Would two groups of 17 be enough to conclude that we recovered the split?
+
+```{r karate-resolution}
+set.seed(42)
+larger_groups <- cluster_louvain(club, weights = NA, resolution = 0.5)
+sizes(larger_groups)
+table(community = membership(larger_groups), joined)
+
+set.seed(42)
+smaller_groups <- cluster_louvain(club, weights = NA, resolution = 1.5)
+sizes(smaller_groups)
+```
+
+In the example run at 0.5, each group contains 16 members of one eventual club and one member of the other. Look up actors 9 and 10 using `membership(larger_groups)[c("Actor 9", "Actor 10")]`. Which leader does each one group with? Which club did each join?
